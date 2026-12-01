@@ -310,7 +310,7 @@ export const QUEUE_DENSITY_LEVELS = {
     rule: '≤ 5 kendaraan',
     maxCount: 5,
     triggerDistanceMeters: 50,
-    color: '#22C55E',
+    color: '#138052',
   },
   SEDANG: {
     id: 'sedang',
@@ -318,7 +318,7 @@ export const QUEUE_DENSITY_LEVELS = {
     rule: '6–15 kendaraan',
     maxCount: 15,
     triggerDistanceMeters: 100,
-    color: '#F59E0B',
+    color: '#D99416',
   },
   TINGGI: {
     id: 'tinggi',
@@ -326,7 +326,7 @@ export const QUEUE_DENSITY_LEVELS = {
     rule: '> 15 kendaraan',
     maxCount: Infinity,
     triggerDistanceMeters: 150,
-    color: '#EF4444',
+    color: '#D52B3A',
   },
 };
 
@@ -377,4 +377,72 @@ export const SIMULATION_PARAMS = {
     serialSend: 1.6,          // Kirim serial (s)
     ackReceive: 1.7,          // Terima ACK (s)
   },
+};
+
+
+/**
+ * ------------------------------------------------------------------
+ * Akun, sesi, dan kontrak data ambulans (Mode Terhubung)
+ * ------------------------------------------------------------------
+ */
+
+/** Role akun yang dikenali dasbor. Role dibaca dari custom claim Firebase `role`. */
+export const ROLES = {
+  OPERATOR: 'operator',
+  AMBULANCE: 'ambulance',
+};
+
+/** Tiga identitas ambulans tetap. */
+export const AMBULANCE_IDENTITIES = [
+  { slot: 1, label: 'Ambulans 1' },
+  { slot: 2, label: 'Ambulans 2' },
+  { slot: 3, label: 'Ambulans 3' },
+];
+
+/** Ambang kesegaran data sesi ambulans (detik). Nilai ini perlu disepakati dengan tim Android. */
+export const AMBULANCE_FRESHNESS = {
+  staleSeconds: 10,     // timestamp tidak berubah > 10 s: data lama
+  expiredSeconds: 120,  // tidak berubah > 120 s: sesi dianggap kedaluwarsa
+};
+
+/** Waktu ideal bergerak konstan 40 km/jam: 5 m / 11,11 m/s = 0,45 s */
+export const CHECKPOINT_STEP_METERS = 5;
+export const IDEAL_SECONDS_PER_CHECKPOINT = CHECKPOINT_STEP_METERS / AMBULANCE_SPEED_MPS;
+
+/**
+ * Kontrak data Firebase untuk sesi ambulans.
+ *
+ * Jalur yang SUDAH ditulis aplikasi Android:
+ *   /ambulance/sessions/{uid}/simulation
+ *   /ambulance/sessions/{uid}/live
+ *
+ * Nama field di bawah adalah daftar alias yang dicoba berurutan oleh adapter
+ * (src/lib/ambulanceSessions.js). Sesuaikan HANYA di sini setelah kontrak final
+ * dengan tim Android. Jangan menambah listener di luar jalur yang disepakati.
+ */
+export const AMBULANCE_CONTRACT = {
+  sessionsPath: 'ambulance/sessions',
+  fields: {
+    slot: ['ambulance_slot', 'ambulance_no', 'ambulance_id', 'slot'],
+    label: ['ambulance_name', 'label', 'name'],
+    patientType: ['patient_type', 'patientType', 'patient', 'jenis_pasien'],
+    direction: ['direction', 'arah', 'approach'],
+    targetLamp: ['target_lamp', 'target_tl', 'lamp', 'target'],
+    targetGroup: ['target_group', 'group', 'controller_group'],
+    simStatus: ['simulation_status', 'sim_status', 'status'],
+    sessionStatus: ['session_status', 'status', 'state'],
+    lat: ['lat', 'latitude'],
+    lng: ['lng', 'lon', 'longitude'],
+    distanceTraveled: ['distance_traveled_m', 'distance_traveled', 'traveled_m'],
+    distanceRemaining: ['distance_remaining_m', 'distance_to_intersection_m', 'distance_remaining', 'remaining_m'],
+    speedKmh: ['speed_kmh', 'speed', 'speed_kph'],
+    updatedAt: ['updated_at', 'timestamp', 'ts', 'last_update'],
+  },
+  /**
+   * Node yang BELUM disepakati. Selama enabled=false, dasbor tidak memasang
+   * listener dan tidak membaca field terkait; panel menampilkan keadaan menunggu.
+   */
+  checkpoints: { enabled: false, path: null }, // contoh: (uid) => `ambulance/checkpoints/${uid}`
+  queue: { enabled: false, path: null },       // hasil analisis kendaraan aktual
+  arbitration: { enabled: false, path: null }, // ambulans terpilih, urutan, alasan
 };

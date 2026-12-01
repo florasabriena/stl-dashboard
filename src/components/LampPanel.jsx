@@ -45,17 +45,17 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
   ];
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+    <div className="rounded-3xl border border-border-line bg-surface p-5">
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <h3 className="text-[15px] font-bold text-text-main">
             Grup Lampu & Pemetaan GPIO ESP32
           </h3>
           <p className="text-[11px] text-text-muted mt-0.5">
             3 Grup Fisik · 9 GPIO LED · LCD 16×2 I2C
           </p>
         </div>
-        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
+        <span className="text-[10px] tabular-nums px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
           {isConnectedMode ? `State: ${currentStateCode}` : 'Firmware ESP32'}
         </span>
       </div>
@@ -67,7 +67,7 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
               <th className="py-2 px-2 font-medium">Grup</th>
               <th className="py-2 px-2 font-medium">Kepala TL</th>
               <th className="py-2 px-2 font-medium">Arah Jalur</th>
-              <th className="py-2 px-2 font-medium font-mono text-center">GPIO (R / Y / G)</th>
+              <th className="py-2 px-2 font-medium tabular-nums text-center">GPIO (R / Y / G)</th>
               <th className="py-2 px-2 font-medium text-center">Indikator</th>
             </tr>
           </thead>
@@ -80,9 +80,9 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
               return (
                 <tr key={item.group} className="hover:bg-surface-2/50 transition-colors">
                   <td className="py-3 px-2 font-bold text-accent">{item.group}</td>
-                  <td className="py-3 px-2 font-mono font-medium">{item.heads}</td>
+                  <td className="py-3 px-2 tabular-nums font-medium">{item.heads}</td>
                   <td className="py-3 px-2 text-text-muted">{item.direction}</td>
-                  <td className="py-3 px-2 font-mono text-center text-text-muted">
+                  <td className="py-3 px-2 tabular-nums text-center text-text-muted">
                     <span className="text-tl-red font-semibold">{item.gpio.r}</span> /{' '}
                     <span className="text-tl-yellow font-semibold">{item.gpio.y}</span> /{' '}
                     <span className="text-tl-green font-semibold">{item.gpio.g}</span>
@@ -93,7 +93,7 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
                       <span
                         className={`w-3.5 h-3.5 rounded-full border border-border-line transition-all ${
                           isRed
-                            ? 'bg-tl-red shadow-xs shadow-tl-red scale-110'
+                            ? 'bg-tl-red shadow-tl-red scale-110'
                             : 'bg-surface-2 opacity-25'
                         }`}
                         title="Merah"
@@ -102,7 +102,7 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
                       <span
                         className={`w-3.5 h-3.5 rounded-full border border-border-line transition-all ${
                           isYellow
-                            ? 'bg-tl-yellow shadow-xs shadow-tl-yellow scale-110'
+                            ? 'bg-tl-yellow shadow-tl-yellow scale-110'
                             : 'bg-surface-2 opacity-25'
                         }`}
                         title="Kuning"
@@ -111,7 +111,7 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
                       <span
                         className={`w-3.5 h-3.5 rounded-full border border-border-line transition-all ${
                           isGreen
-                            ? 'bg-tl-green shadow-xs shadow-tl-green scale-110'
+                            ? 'bg-tl-green shadow-tl-green scale-110'
                             : 'bg-surface-2 opacity-25'
                         }`}
                         title="Hijau"
@@ -129,7 +129,7 @@ export default function LampPanel({ fsmState, mode = 'simulasi', liveEsp32Status
         <span>
           LCD 16x2 I2C: SDA (GPIO {HARDWARE_CONFIG.lcdI2C.sda}), SCL (GPIO {HARDWARE_CONFIG.lcdI2C.scl}) · Alamat {HARDWARE_CONFIG.lcdI2C.address}
         </span>
-        <span className="font-mono text-text-muted">Urutan normal: A → B → C</span>
+        <span className="tabular-nums text-text-muted">Urutan normal: A → B → C</span>
       </div>
     </div>
   );

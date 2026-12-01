@@ -25,4 +25,3 @@ export function getFirebaseAuthErrorMessage(errorCode) {
       return 'Gagal masuk. Silakan periksa kembali email dan kata sandi Anda.';
   }
 }
-

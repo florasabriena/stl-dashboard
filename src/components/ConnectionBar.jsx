@@ -25,14 +25,14 @@ export default function ConnectionBar({
   const isBackendDead = isConnectedMode && backendAge > THRESHOLDS.backendOfflineSeconds;
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs">
+    <div className="rounded-3xl border border-border-line bg-surface p-4">
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <h3 className="text-[15px] font-bold text-text-main">
             Status Koneksi Sistem
           </h3>
           {isConnectedMode && isEsp32Stale && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 border border-amber-500/40">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning-bg text-warning border border-warning/30">
               Data ESP32 Basi (&gt;10 s)
             </span>
           )}
@@ -42,14 +42,14 @@ export default function ConnectionBar({
             </span>
           )}
         </div>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
+        <span className="text-[11px] tabular-nums px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
           {isConnectedMode ? 'Mode Terhubung (RTDB)' : 'Mode Simulasi (Lokal)'}
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         {/* 1. Indikator Firebase */}
-        <div className="rounded-lg bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
+        <div className="rounded-2xl bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
           <span className="text-text-muted text-[11px] mb-1 font-medium">Firebase RTDB</span>
           <div className="flex items-center gap-1.5 font-bold">
             {isConnectedMode ? (
@@ -81,7 +81,7 @@ export default function ConnectionBar({
         </div>
 
         {/* 2. Indikator Python Backend */}
-        <div className="rounded-lg bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
+        <div className="rounded-2xl bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
           <span className="text-text-muted text-[11px] mb-1 font-medium">Python Backend</span>
           <div className="flex items-center gap-1.5 font-bold">
             {isConnectedMode ? (
@@ -115,7 +115,7 @@ export default function ConnectionBar({
         </div>
 
         {/* 3. Indikator ESP32 DevKit */}
-        <div className="rounded-lg bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
+        <div className="rounded-2xl bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
           <span className="text-text-muted text-[11px] mb-1 font-medium">ESP32 DevKit V1</span>
           <div className="flex items-center gap-1.5 font-bold">
             {isConnectedMode ? (
@@ -126,8 +126,8 @@ export default function ConnectionBar({
                 </>
               ) : (
                 <>
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                  <span className="text-amber-500">
+                  <span className="w-2.5 h-2.5 rounded-full bg-warning animate-pulse" />
+                  <span className="text-warning">
                     {esp32Data ? 'Data Basi' : 'Menunggu Polling'}
                   </span>
                 </>
@@ -147,9 +147,9 @@ export default function ConnectionBar({
         </div>
 
         {/* 4. Indikator Umur Data Browser */}
-        <div className="rounded-lg bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
+        <div className="rounded-2xl bg-surface-2 p-2.5 flex flex-col justify-between border border-border-line">
           <span className="text-text-muted text-[11px] mb-1 font-medium">Umur Data Terakhir</span>
-          <div className="flex items-center gap-1.5 font-bold font-mono">
+          <div className="flex items-center gap-1.5 font-bold tabular-nums">
             {isConnectedMode ? (
               <span
                 className={`text-sm ${

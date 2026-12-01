@@ -7,6 +7,8 @@ import {
   THRESHOLDS,
 } from '../config/constants.js';
 import LogPanel from './LogPanel.jsx';
+import CheckpointPanel from './CheckpointPanel.jsx';
+import Icon from './Icons.jsx';
 
 /**
  * ControlPanel
@@ -43,6 +45,8 @@ export default function ControlPanel({
   firebaseConnected = false,
   esp32Age = 0,
   backendAge = 0,
+  liveSlots = [],
+  checkpoints = { available: false, rowsByUid: {} },
 }) {
   const [selectedPatientType, setSelectedPatientType] = useState('darurat');
   const isConnectedMode = mode === 'terhubung';
@@ -72,10 +76,10 @@ export default function ControlPanel({
       {/* KOLOM KIRI: Kontrol Simulasi, Kepadatan Antrean, Multi-Ambulans, Catatan 5m */}
       <div className="min-[881px]:col-span-7 flex flex-col gap-6">
         {/* 1. KONTROL SIMULASI */}
-        <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+        <div className="rounded-3xl border border-border-line bg-surface p-5">
           <div className="flex items-center justify-between mb-4 border-b border-border-line pb-3">
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+              <h3 className="text-[15px] font-bold text-text-main">
                 Kontrol Simulasi
               </h3>
               <p className="text-[11px] text-text-muted mt-0.5">
@@ -96,9 +100,9 @@ export default function ControlPanel({
                   key={spd}
                   type="button"
                   onClick={() => onSpeedChange && onSpeedChange(spd)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
                     simSpeed === spd
-                      ? 'bg-accent text-slate-950 shadow-xs'
+                      ? 'bg-accent text-white'
                       : 'bg-surface-2 text-text-muted hover:text-text-main border border-border-line'
                   }`}
                 >
@@ -118,7 +122,7 @@ export default function ControlPanel({
                 onChange={(e) =>
                   onTrafficScenarioChange && onTrafficScenarioChange(e.target.value)
                 }
-                className="text-xs rounded-lg bg-surface-2 border border-border-line px-3 py-1.5 text-text-main outline-hidden focus:border-accent"
+                className="text-xs rounded-full bg-surface-2 border border-border-line px-3 py-1.5 text-text-main outline-hidden focus:border-accent"
               >
                 <option value="Baseline">Baseline</option>
                 <option value="Pagi">Pagi (Padat)</option>
@@ -129,7 +133,7 @@ export default function ControlPanel({
               <button
                 type="button"
                 onClick={onTogglePause}
-                className="px-3.5 py-1.5 rounded-lg bg-surface-2 border border-border-line text-text-main text-xs font-semibold hover:border-accent transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-surface-2 border border-border-line text-text-main text-xs font-semibold hover:border-accent transition-colors cursor-pointer"
               >
                 {isPaused ? '▶ Lanjut' : '⏸ Jeda'}
               </button>
@@ -137,7 +141,7 @@ export default function ControlPanel({
               <button
                 type="button"
                 onClick={onReset}
-                className="px-3.5 py-1.5 rounded-lg bg-surface-2 border border-border-line text-text-muted text-xs font-semibold hover:text-text-main hover:border-border-line transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-surface-2 border border-border-line text-text-muted text-xs font-semibold hover:text-text-main hover:border-border-line transition-colors cursor-pointer"
               >
                 Reset
               </button>
@@ -146,29 +150,29 @@ export default function ControlPanel({
         </div>
 
         {isConnectedMode ? (
-          <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+          <div className="rounded-3xl border border-border-line bg-surface p-5">
             <div className="flex items-center justify-between mb-2 border-b border-border-line pb-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+              <h3 className="text-[15px] font-bold text-text-main">
                 Kontrol Prioritas Ambulans & Antrean
               </h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
+              <span className="text-[10px] tabular-nums px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
                 Read-Only
               </span>
             </div>
             <p className="text-xs text-text-muted leading-relaxed">
               Dalam <strong>Mode Terhubung</strong>, dashboard hanya membaca status aktual dari Firebase
-              (<code>/esp32/status</code>, <code>/backend/status</code>, <code>/commands</code>, dan{' '}
-              <code>/responses</code>). Pengaturan kepadatan antrean dan pemanggilan prioritas ambulans
+              (<code>/esp32/status</code>, <code>/backend/status</code>, <code>/commands</code>,{' '}
+              <code>/responses</code>, dan sesi ambulans <code>/ambulance/sessions</code>). Pengaturan kepadatan antrean dan pemanggilan prioritas ambulans
               hanya tersedia di <strong>Mode Simulasi</strong>.
             </p>
           </div>
         ) : (
           <>
             {/* 2. KEPADATAN ANTREAN */}
-            <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+            <div className="rounded-3xl border border-border-line bg-surface p-5">
               <div className="flex items-center justify-between mb-4 border-b border-border-line pb-3">
                 <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                  <h3 className="text-[15px] font-bold text-text-main">
                     Kepadatan Antrean
                   </h3>
                   <p className="text-[11px] text-text-muted mt-0.5">
@@ -189,7 +193,7 @@ export default function ControlPanel({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/40">
+                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-info-bg text-info border border-info/30">
                   Lampu hijau di {queueDensityInfo.triggerDistanceMeters} m
                 </span>
 
@@ -203,7 +207,7 @@ export default function ControlPanel({
                     onChange={(e) =>
                       onQueueOverrideChange && onQueueOverrideChange(e.target.value)
                     }
-                    className="text-xs rounded-lg bg-surface-2 border border-border-line px-3 py-1.5 text-text-main outline-hidden focus:border-accent"
+                    className="text-xs rounded-full bg-surface-2 border border-border-line px-3 py-1.5 text-text-main outline-hidden focus:border-accent"
                   >
                     <option value="auto">Otomatis ({rawQueueCount} di canvas)</option>
                     <option value="rendah">Simulasi Rendah (≤ 5 · 50 m)</option>
@@ -263,10 +267,10 @@ export default function ControlPanel({
             </div>
 
             {/* 3. SKENARIO MULTI-AMBULANS */}
-            <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+            <div className="rounded-3xl border border-border-line bg-surface p-5">
               <div className="flex items-center justify-between mb-4 border-b border-border-line pb-3">
                 <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                  <h3 className="text-[15px] font-bold text-text-main">
                     Skenario Multi-Ambulans
                   </h3>
                   <p className="text-[11px] text-text-muted mt-0.5">
@@ -284,9 +288,9 @@ export default function ControlPanel({
                 <button
                   type="button"
                   onClick={() => setSelectedPatientType('darurat')}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-all cursor-pointer ${
                     selectedPatientType === 'darurat'
-                      ? 'bg-error/15 text-error border-error/60 shadow-xs'
+                      ? 'bg-error/15 text-error border-error/60'
                       : 'bg-surface-2 border-border-line text-text-muted hover:text-text-main'
                   }`}
                 >
@@ -295,9 +299,9 @@ export default function ControlPanel({
                 <button
                   type="button"
                   onClick={() => setSelectedPatientType('non-darurat')}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-all cursor-pointer ${
                     selectedPatientType === 'non-darurat'
-                      ? 'bg-amber-500/20 text-amber-400 border-amber-500/60 shadow-xs'
+                      ? 'bg-warning-bg text-warning border-warning/40'
                       : 'bg-surface-2 border-border-line text-text-muted hover:text-text-main'
                   }`}
                 >
@@ -325,7 +329,7 @@ export default function ControlPanel({
                         activeInDir
                           ? activeInDir.patientType === 'darurat'
                             ? 'border-error bg-error/15 text-error font-bold cursor-not-allowed'
-                            : 'border-amber-500 bg-amber-500/15 text-amber-400 font-bold cursor-not-allowed'
+                            : 'border-warning bg-warning-bg text-warning font-bold cursor-not-allowed'
                           : 'border-accent/40 bg-surface-2 hover:border-accent hover:bg-accent/10 cursor-pointer'
                       }`}
                     >
@@ -342,7 +346,7 @@ export default function ControlPanel({
 
               {/* Daftar Ambulans Aktif */}
               {activeAmbulances.length > 0 && (
-                <div className="mb-4 p-3 rounded-lg bg-surface-2 border border-border-line flex flex-col gap-1.5">
+                <div className="mb-4 p-3 rounded-2xl bg-surface-2 border border-border-line flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[11px] mb-0.5">
                     <span className="font-bold text-text-main">
                       Ambulans Aktif ({activeAmbulances.length} unit)
@@ -362,14 +366,14 @@ export default function ControlPanel({
                     return (
                       <div
                         key={amb.requestId}
-                        className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-[11px] ${
+                        className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] ${
                           isPrioritized
                             ? 'border-error/60 bg-error/10'
                             : 'border-border-line bg-surface'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-bold text-text-main">
+                          <span className="tabular-nums font-bold text-text-main">
                             {amb.label}
                           </span>
                           <span className="text-text-muted">· {amb.direction}</span>
@@ -377,7 +381,7 @@ export default function ControlPanel({
                             className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                               isDarurat
                                 ? 'bg-error text-white'
-                                : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                                : 'bg-warning-bg text-warning border border-warning/30'
                             }`}
                           >
                             {isDarurat ? 'DARURAT' : 'NON-DARURAT'}
@@ -399,7 +403,7 @@ export default function ControlPanel({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2 font-mono text-[10px]">
+                        <div className="flex items-center gap-2 tabular-nums text-[10px]">
                           <span className="text-text-muted">
                             Sisa: <strong className="text-text-main">{amb.distanceToStopLine.toFixed(1)} m</strong>
                           </span>
@@ -421,102 +425,31 @@ export default function ControlPanel({
               <button
                 type="button"
                 onClick={onSpawnMultiScenario}
-                className="w-full py-2.5 px-4 rounded-xl bg-accent text-slate-950 text-xs sm:text-sm font-bold hover:bg-accent-hover transition-colors shadow-xs cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-accent text-white text-xs sm:text-sm font-bold hover:bg-accent-hover transition-colors cursor-pointer"
               >
-                ⚡ Simulasi Multi-Ambulans (3 Arah)
+                <span className="inline-flex items-center justify-center gap-2"><Icon name="ambulance" size={18} /> Simulasi multi-ambulans (3 arah)</span>
               </button>
-            </div>
-
-            {/* 4. CATATAN WAKTU PERPINDAHAN AMBULANS (PER 5 METER) */}
-            <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
-              <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2.5">
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                    Catatan Waktu Perpindahan Ambulans (Per 5 Meter)
-                  </h3>
-                  <p className="text-[11px] text-text-muted mt-0.5">
-                    Kecepatan target {AMBULANCE_SPEED_KMH} km/jam (11,11 m/s · ideal 0,45 dtk per 5 m)
-                  </p>
-                </div>
-                {movementLogs.length > 0 && onClearMovementLogs && (
-                  <button
-                    type="button"
-                    onClick={onClearMovementLogs}
-                    className="text-[11px] text-text-muted hover:text-text-main px-2.5 py-1 rounded-md bg-surface-2 border border-border-line cursor-pointer"
-                  >
-                    Bersihkan
-                  </button>
-                )}
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="text-text-muted border-b border-border-line">
-                      <th className="py-2 px-2 font-semibold">Arah</th>
-                      <th className="py-2 px-2 font-semibold">Jarak (m)</th>
-                      <th className="py-2 px-2 font-semibold">Waktu (dtk)</th>
-                      <th className="py-2 px-2 font-semibold">Selisih dari ideal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {movementLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="pt-3">
-                          <div className="rounded-lg border border-dashed border-border-line py-6 px-4 text-center text-xs text-text-muted">
-                            Belum ada catatan pergerakan. Panggil ambulans untuk merekam waktu perpindahan tiap 5 meter.
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      movementLogs.slice(0, 30).map((row) => {
-                        const diff = row.deltaSeconds - 0.45;
-                        const diffLabel = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)} dtk`;
-                        return (
-                          <tr
-                            key={row.id}
-                            className="border-b border-border-line/50 last:border-0 font-mono text-[11px]"
-                          >
-                            <td className="py-2 px-2 font-sans font-semibold text-text-main">
-                              {row.ambulanceLabel} · {row.direction}{' '}
-                              <span
-                                className={`text-[10px] ${
-                                  row.patientType === 'darurat' ? 'text-error' : 'text-amber-400'
-                                }`}
-                              >
-                                ({row.patientType === 'darurat' ? 'Darurat' : 'Non'})
-                              </span>
-                            </td>
-                            <td className="py-2 px-2 text-accent">{row.segmentLabel}</td>
-                            <td className="py-2 px-2 font-bold text-success">
-                              {row.deltaSeconds.toFixed(2)} dtk
-                            </td>
-                            <td
-                              className={`py-2 px-2 ${
-                                Math.abs(diff) <= 0.05 ? 'text-text-muted' : 'text-warning'
-                              }`}
-                            >
-                              {diffLabel}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
             </div>
           </>
         )}
+
+        {/* 4. CATATAN WAKTU PERPINDAHAN PER 5 METER (Simulasi lokal atau Firebase) */}
+        <CheckpointPanel
+          mode={mode}
+          movementLogs={movementLogs}
+          onClearMovementLogs={onClearMovementLogs}
+          slots={liveSlots}
+          checkpoints={checkpoints}
+        />
       </div>
 
       {/* KOLOM KANAN: Ringkasan Status, Notifikasi & Umpan Balik, Log Komunikasi Sistem */}
       <div className="min-[881px]:col-span-5 flex flex-col gap-6">
         {/* 1. RINGKASAN STATUS */}
-        <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+        <div className="rounded-3xl border border-border-line bg-surface p-5">
           <div className="flex items-center justify-between mb-4 border-b border-border-line pb-3">
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+              <h3 className="text-[15px] font-bold text-text-main">
                 Ringkasan Status
               </h3>
               <p className="text-[11px] text-text-muted mt-0.5">
@@ -539,24 +472,24 @@ export default function ControlPanel({
           </div>
 
           <div className="grid grid-cols-2 gap-3 mb-4">
-            <div className="rounded-lg bg-surface-2 p-3.5 border border-border-line">
-              <div className="text-[10.5px] font-semibold uppercase text-text-muted mb-1">
+            <div className="rounded-2xl bg-surface-2 p-3.5 border border-border-line">
+              <div className="text-[11px] font-medium text-text-muted mb-1">
                 Fase Aktif
               </div>
               <div className="text-sm font-bold text-text-main truncate" title={displayPhase}>
                 {displayPhase}
               </div>
-              <div className="text-[11px] font-mono text-text-muted mt-1 truncate">
+              <div className="text-[11px] tabular-nums text-text-muted mt-1 truncate">
                 State: {displayStateCode}
               </div>
             </div>
 
-            <div className="rounded-lg bg-surface-2 p-3.5 border border-border-line">
-              <div className="text-[10.5px] font-semibold uppercase text-text-muted mb-1">
+            <div className="rounded-2xl bg-surface-2 p-3.5 border border-border-line">
+              <div className="text-[11px] font-medium text-text-muted mb-1">
                 Sisa Waktu Fase
               </div>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl font-bold font-mono text-accent">
+                <span className="text-2xl font-bold tabular-nums text-accent">
                   {displayRemaining != null ? displayRemaining : '-'}
                 </span>
                 <span className="text-xs text-text-muted">detik</span>
@@ -567,16 +500,16 @@ export default function ControlPanel({
           {/* Progres Siklus */}
           <div className="h-2 w-full rounded-full bg-surface-2 overflow-hidden">
             <div
-              className="h-full rounded-full bg-linear-to-r from-accent to-violet-500 transition-all duration-200"
+              className="h-full rounded-full bg-accent transition-all duration-200"
               style={{ width: `${isConnectedMode ? 100 : cyclePercent}%` }}
             />
           </div>
         </div>
 
         {/* 2. NOTIFIKASI & UMPAN BALIK */}
-        <div className="rounded-xl border border-border-line bg-surface p-5 shadow-xs">
+        <div className="rounded-3xl border border-border-line bg-surface p-5">
           <div className="mb-4 border-b border-border-line pb-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+            <h3 className="text-[15px] font-bold text-text-main">
               Notifikasi & Umpan Balik
             </h3>
             <p className="text-[11px] text-text-muted mt-0.5">
@@ -586,7 +519,7 @@ export default function ControlPanel({
 
           <div className="space-y-2.5 text-xs">
             {/* Hijau: Status perintah / koneksi */}
-            <div className="rounded-lg border border-success/40 bg-success/10 p-3 flex items-start gap-2.5">
+            <div className="rounded-2xl border border-success/40 bg-success/10 p-3 flex items-start gap-2.5">
               <span className="w-2.5 h-2.5 rounded-full bg-success mt-1 shrink-0" />
               <div>
                 <div className="font-bold text-success">
@@ -601,7 +534,7 @@ export default function ControlPanel({
             </div>
 
             {/* Kuning: Kepadatan Antrean */}
-            <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 flex items-start gap-2.5">
+            <div className="rounded-2xl border border-warning/40 bg-warning/10 p-3 flex items-start gap-2.5">
               <span className="w-2.5 h-2.5 rounded-full bg-warning mt-1 shrink-0" />
               <div>
                 <div className="font-bold text-warning">
@@ -615,7 +548,7 @@ export default function ControlPanel({
 
             {/* Merah: Kondisi Perangkat */}
             <div
-              className={`rounded-lg border p-3 flex items-start gap-2.5 ${
+              className={`rounded-2xl border p-3 flex items-start gap-2.5 ${
                 isEsp32Stale || isBackendDead || (isConnectedMode && !firebaseConnected)
                   ? 'border-error/40 bg-error/10'
                   : 'border-border-line bg-surface-2/60'
@@ -655,7 +588,7 @@ export default function ControlPanel({
             </div>
 
             {/* Biru/Cyan: Prioritas Ambulans */}
-            <div className="rounded-lg border border-accent/40 bg-accent/10 p-3 flex items-start gap-2.5">
+            <div className="rounded-2xl border border-accent/40 bg-accent/10 p-3 flex items-start gap-2.5">
               <span className="w-2.5 h-2.5 rounded-full bg-accent mt-1 shrink-0" />
               <div>
                 <div className="font-bold text-accent">

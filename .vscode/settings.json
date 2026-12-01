@@ -1,0 +1,4 @@
+{
+  "pengaturan.lain": true,
+  "css.lint.unknownAtRules": "ignore"
+}

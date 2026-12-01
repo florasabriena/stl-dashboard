@@ -19,13 +19,13 @@ export default function LogPanel({
   const displayedLogs = isConnectedMode ? connectedLogs : logs;
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs flex flex-col">
+    <div className="rounded-3xl border border-border-line bg-surface p-4 flex flex-col">
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <h3 className="text-[15px] font-bold text-text-main">
             Log Komunikasi Sistem
           </h3>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
+          <span className="text-[10px] tabular-nums px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
             {isConnectedMode ? 'Firebase RTDB (/commands & /responses)' : 'Mode Simulasi (Lokal)'}
           </span>
         </div>
@@ -33,7 +33,7 @@ export default function LogPanel({
           <button
             type="button"
             onClick={onClearLogs}
-            className="text-[11px] text-text-muted hover:text-text-main transition-colors px-2 py-0.5 rounded-md hover:bg-surface-2"
+            className="text-[11px] text-text-muted hover:text-text-main transition-colors px-2 py-0.5 rounded-xl hover:bg-surface-2"
           >
             Bersihkan
           </button>
@@ -41,7 +41,7 @@ export default function LogPanel({
       </div>
 
       {/* Container Log Monospace 11.5px */}
-      <div className="h-56 overflow-y-auto rounded-lg bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed border border-border-line flex flex-col gap-1.5 scrollbar-thin">
+      <div className="h-56 overflow-y-auto rounded-2xl bg-surface-2 p-3 tabular-nums text-[11.5px] leading-relaxed border border-border-line flex flex-col gap-1.5 scrollbar-thin">
         {displayedLogs.length === 0 ? (
           <div className="text-text-muted text-center py-8">
             {isConnectedMode
@@ -52,11 +52,11 @@ export default function LogPanel({
           displayedLogs.map((log, index) => {
             let badgeClass = 'bg-surface text-text-muted';
             if (log.type === 'ACK') badgeClass = 'bg-success/20 text-success font-bold';
-            else if (log.type === 'CMD') badgeClass = 'bg-cyan-500/20 text-cyan-400 font-bold';
+            else if (log.type === 'CMD') badgeClass = 'bg-info-bg text-info font-bold';
             else if (log.type === 'TIMEOUT') badgeClass = 'bg-error/20 text-error font-bold';
-            else if (log.type === 'NAK') badgeClass = 'bg-amber-500/20 text-amber-500 font-bold';
-            else if (log.type === 'SET_PHASE') badgeClass = 'bg-amber-500/20 text-amber-500 font-bold';
-            else if (log.type === 'DONE') badgeClass = 'bg-blue-500/20 text-blue-400 font-bold';
+            else if (log.type === 'NAK') badgeClass = 'bg-warning-bg text-warning font-bold';
+            else if (log.type === 'SET_PHASE') badgeClass = 'bg-warning-bg text-warning font-bold';
+            else if (log.type === 'DONE') badgeClass = 'bg-info-bg text-info font-bold';
             else if (log.type === 'FSM') badgeClass = 'bg-accent/20 text-accent';
             else if (log.type === 'SYS') badgeClass = 'bg-text-muted/20 text-text-main';
 

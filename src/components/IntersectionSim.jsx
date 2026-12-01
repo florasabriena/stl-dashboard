@@ -35,6 +35,7 @@ export default function IntersectionSim({
   trafficScenario = 'Baseline',
   resetVersion = 0,
   activeAmbulances = [],
+  liveAmbulances = [],
   prioritizedAmbulanceId = null,
   queueCount = 0,
   queueDensityInfo = QUEUE_DENSITY_LEVELS.RENDAH,
@@ -54,6 +55,7 @@ export default function IntersectionSim({
   const ambulancesRef = useRef([]);
   const lastTelemetrySyncRef = useRef(0);
   const lastReportedQueueRef = useRef(-1);
+  const liveRenderRef = useRef({}); // uid -> { dist, lastMs }  (halus visual Mode Terhubung)
 
   // Reset kendaraan dan ambulans saat resetVersion bertambah dari Panel Kontrol
   useEffect(() => {
@@ -75,6 +77,7 @@ export default function IntersectionSim({
     trafficScenario,
     queueDensityInfo,
     prioritizedAmbulanceId,
+    liveAmbulances,
   };
 
   // Sinkronisasi daftar multi-ambulans dari props
@@ -209,6 +212,13 @@ export default function IntersectionSim({
           : 'STARTUP_ALL_RED';
     const lampColors = getLampColors(currentStateCode);
     const spawnRate = SIMULATION_PARAMS.spawnRates[currentScenario] || 0.18;
+
+    // Mode Terhubung: tidak ada kendaraan buatan browser dan tidak ada antrean lokal.
+    if (currentMode === 'terhubung') {
+      vehiclesRef.current = [];
+      ambulancesRef.current = [];
+      return;
+    }
 
     // Spawn kendaraan acak
     lastSpawnTimeRef.current += dt;
@@ -389,7 +399,7 @@ export default function IntersectionSim({
       lastTelemetrySyncRef.current = nowMs;
 
       const queuedCount = vehiclesRef.current.filter((v) => !v.inIntersection).length;
-      if (queuedCount !== lastReportedQueueRef.current) {
+      if (propsRef.current.mode === 'simulasi' && queuedCount !== lastReportedQueueRef.current) {
         lastReportedQueueRef.current = queuedCount;
         if (onQueueCountChange) onQueueCountChange(queuedCount);
       }
@@ -566,7 +576,7 @@ export default function IntersectionSim({
     }
 
     let x = 0, y = 0, angle = 0, isTurningRight = false, turnState = 'none';
-    const colors = ['#38BDF8', '#818CF8', '#A78BFA', '#F472B6', '#FBBF24', '#34D399', '#CBD5E1'];
+    const colors = ['#2C6AA0', '#45484F', '#138052', '#8A5A00', '#7A5AA6', '#9CA3AF', '#B3202F'];
     const color = colors[Math.floor(Math.random() * colors.length)];
 
     if (chosenLane === 'N1') {
@@ -611,11 +621,11 @@ export default function IntersectionSim({
     ctx.clearRect(0, 0, W, H);
 
     // 1. Latar Belakang (Tanah/Trotoar)
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = '#E7E8EB';
     ctx.fillRect(0, 0, W, H);
 
     // 2. Garis Jalan Aspal
-    ctx.fillStyle = '#1E293B';
+    ctx.fillStyle = '#9CA3AF';
     // Jalan Vertikal (Utara-Selatan: 2 lajur U-S = 4 lajur total ~ 180px)
     ctx.fillRect(245, 0, 210, H);
     // Jalan Horizontal (Timur-Barat: 1 lajur T-B = 2 lajur total ~ 110px)
@@ -646,9 +656,76 @@ export default function IntersectionSim({
       drawCar(ctx, v);
     }
 
-    // 7. Gambar Multi-Ambulans (jika aktif)
+    // 7. Gambar Multi-Ambulans simulasi (jika aktif)
     for (const amb of ambulancesRef.current) {
       drawAmbulance(ctx, amb);
+    }
+
+    // 8. Gambar ambulans aktual dari Firebase (Mode Terhubung)
+    if (currentMode === 'terhubung') {
+      drawLiveAmbulances(ctx);
+    }
+  };
+
+  // Posisi ambulans aktual: dihitung dari jarak tersisa yang dikirim Android.
+  // Tidak ada posisi GPS buatan; data lama digambar redup dan tidak bergerak.
+  const livePositionFor = (direction, meters) => {
+    const off = meters * PIXELS_PER_METER;
+    switch (direction) {
+      case 'Utara':
+        return { x: 310, y: 230 - off, angle: Math.PI / 2 };
+      case 'Selatan':
+        return { x: 390, y: 470 + off, angle: -Math.PI / 2 };
+      case 'Timur':
+        return { x: 455 + off, y: 310, angle: Math.PI };
+      case 'Barat':
+        return { x: 245 - off, y: 390, angle: 0 };
+      default:
+        return null;
+    }
+  };
+
+  const drawLiveAmbulances = (ctx) => {
+    const list = propsRef.current.liveAmbulances || [];
+    const nowMs = performance.now();
+    const seen = new Set();
+    for (const a of list) {
+      if (!a.direction || a.distanceRemaining == null) continue;
+      if (a.sessionStatus !== 'active' && a.sessionStatus !== 'arrived') continue;
+      seen.add(a.uid);
+      const isLive = a.freshness === 'live';
+      const st = liveRenderRef.current[a.uid] || { dist: a.distanceRemaining, lastMs: nowMs };
+      const dtS = Math.min((nowMs - st.lastMs) / 1000, 0.1);
+      st.lastMs = nowMs;
+      // Data segar: geser halus menuju nilai terbaru. Data lama: berhenti.
+      if (isLive) {
+        const k = 1 - Math.exp(-dtS * 6);
+        st.dist += (a.distanceRemaining - st.dist) * k;
+      } else {
+        st.dist = a.distanceRemaining;
+      }
+      liveRenderRef.current[a.uid] = st;
+
+      const pos = livePositionFor(a.direction, st.dist);
+      if (!pos) continue;
+      drawAmbulance(ctx, {
+        requestId: a.uid,
+        label: a.label,
+        patientType: a.patientType === 'non-darurat' ? 'non-darurat' : 'darurat',
+        x: pos.x,
+        y: pos.y,
+        angle: pos.angle,
+        length: 40,
+        width: 20,
+        flashTimer: isLive ? performance.now() / 140 : 0,
+        passed: a.sessionStatus === 'arrived',
+        distanceToStopLine: Math.max(0, st.dist),
+        stale: !isLive,
+        staleLabel: a.freshness === 'expired' ? 'kedaluwarsa' : 'data lama',
+      });
+    }
+    for (const uid of Object.keys(liveRenderRef.current)) {
+      if (!seen.has(uid)) delete liveRenderRef.current[uid];
     }
   };
 
@@ -656,18 +733,18 @@ export default function IntersectionSim({
   const drawDistanceMarkers = (ctx) => {
     const activeMeters = queueDensityInfo?.triggerDistanceMeters || 50;
     const markers = [
-      { meters: 50, color: '#22C55E' },
-      { meters: 100, color: '#F59E0B' },
-      { meters: 150, color: '#EF4444' },
+      { meters: 50, color: '#138052' },
+      { meters: 100, color: '#D99416' },
+      { meters: 150, color: '#D52B3A' },
     ];
 
     ctx.save();
-    ctx.font = 'bold 9px monospace';
+    ctx.font = '700 10px Inter, sans-serif';
 
     for (const m of markers) {
       const offset = m.meters * PIXELS_PER_METER;
       const isActive = m.meters === activeMeters;
-      ctx.strokeStyle = isActive ? m.color : 'rgba(148, 163, 184, 0.25)';
+      ctx.strokeStyle = isActive ? m.color : 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = isActive ? 2 : 1;
       ctx.setLineDash(isActive ? [6, 4] : [3, 5]);
 
@@ -678,9 +755,9 @@ export default function IntersectionSim({
         ctx.moveTo(245, yN);
         ctx.lineTo(348, yN);
         ctx.stroke();
-        ctx.fillStyle = isActive ? m.color : 'rgba(148, 163, 184, 0.55)';
+        ctx.fillStyle = isActive ? m.color : 'rgba(23, 25, 28, 0.55)';
         ctx.textAlign = 'right';
-        ctx.fillText(`${m.meters}m${isActive ? ' ★' : ''}`, 240, yN + 3);
+        ctx.fillText(`${m.meters}m${isActive ? ' (aktif)' : ''}`, 240, yN + 3);
       }
 
       // Selatan (y = 470 + offset)
@@ -690,9 +767,9 @@ export default function IntersectionSim({
         ctx.moveTo(352, yS);
         ctx.lineTo(455, yS);
         ctx.stroke();
-        ctx.fillStyle = isActive ? m.color : 'rgba(148, 163, 184, 0.55)';
+        ctx.fillStyle = isActive ? m.color : 'rgba(23, 25, 28, 0.55)';
         ctx.textAlign = 'left';
-        ctx.fillText(`${m.meters}m${isActive ? ' ★' : ''}`, 460, yS + 3);
+        ctx.fillText(`${m.meters}m${isActive ? ' (aktif)' : ''}`, 460, yS + 3);
       }
 
       // Barat (x = 245 - offset)
@@ -702,7 +779,7 @@ export default function IntersectionSim({
         ctx.moveTo(xW, 352);
         ctx.lineTo(xW, 440);
         ctx.stroke();
-        ctx.fillStyle = isActive ? m.color : 'rgba(148, 163, 184, 0.55)';
+        ctx.fillStyle = isActive ? m.color : 'rgba(23, 25, 28, 0.55)';
         ctx.textAlign = 'center';
         ctx.fillText(`${m.meters}m`, xW, 453);
       }
@@ -714,7 +791,7 @@ export default function IntersectionSim({
         ctx.moveTo(xE, 260);
         ctx.lineTo(xE, 348);
         ctx.stroke();
-        ctx.fillStyle = isActive ? m.color : 'rgba(148, 163, 184, 0.55)';
+        ctx.fillStyle = isActive ? m.color : 'rgba(23, 25, 28, 0.55)';
         ctx.textAlign = 'center';
         ctx.fillText(`${m.meters}m`, xE, 254);
       }
@@ -726,7 +803,7 @@ export default function IntersectionSim({
   // Gambar Marka Jalan
   const drawRoadMarkings = (ctx, W, H) => {
     ctx.save();
-    ctx.strokeStyle = '#64748B';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 8]);
 
@@ -740,7 +817,7 @@ export default function IntersectionSim({
 
     // Garis tengah kuning ganda (pemisah arus berlawanan)
     ctx.setLineDash([]);
-    ctx.strokeStyle = '#FBBF24';
+    ctx.strokeStyle = '#D99416';
     ctx.lineWidth = 2;
 
     // Utara-Selatan pemisah tengah (x=350)
@@ -757,7 +834,7 @@ export default function IntersectionSim({
     ctx.stroke();
 
     // Garis henti putih solid (Stop Lines)
-    ctx.strokeStyle = '#F8FAFC';
+    ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 4;
     ctx.beginPath();
     // Utara stop line (y=230, x=245..348)
@@ -776,7 +853,7 @@ export default function IntersectionSim({
   // Zebra Cross
   const drawZebraCrossings = (ctx) => {
     ctx.save();
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = '#FFFFFF';
     // Utara zebra
     for (let x = 250; x < 450; x += 16) {
       ctx.fillRect(x, 234, 10, 18);
@@ -816,8 +893,8 @@ export default function IntersectionSim({
   const drawSingleLightPost = (ctx, x, y, label, colorCode) => {
     ctx.save();
     // Kotak fisik lampu
-    ctx.fillStyle = '#090D16';
-    ctx.strokeStyle = '#334155';
+    ctx.fillStyle = '#17191C';
+    ctx.strokeStyle = '#45484F';
     ctx.lineWidth = 1;
     ctx.fillRect(x - 9, y - 18, 18, 36);
     ctx.strokeRect(x - 9, y - 18, 18, 36);
@@ -827,15 +904,15 @@ export default function IntersectionSim({
     const isGreen = colorCode === 'G';
 
     // Merah (atas)
-    drawLens(ctx, x, y - 11, isRed ? '#EF4444' : '#450a0a', isRed);
+    drawLens(ctx, x, y - 11, isRed ? '#D52B3A' : '#4A1218', isRed);
     // Kuning (tengah)
-    drawLens(ctx, x, y, isYellow ? '#FBBF24' : '#451a03', isYellow);
+    drawLens(ctx, x, y, isYellow ? '#E8A317' : '#3F2A06', isYellow);
     // Hijau (bawah)
-    drawLens(ctx, x, y + 11, isGreen ? '#22C55E' : '#052e16', isGreen);
+    drawLens(ctx, x, y + 11, isGreen ? '#1FA56A' : '#0A2E1E', isGreen);
 
     // Label teks
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = 'bold 9px monospace';
+    ctx.fillStyle = '#17191C';
+    ctx.font = '700 9px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(label, x, y + 27);
     ctx.restore();
@@ -865,7 +942,7 @@ export default function IntersectionSim({
     ctx.fillRect(-car.length / 2, -car.width / 2, car.length, car.width);
 
     // Windshield
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = '#17191C';
     ctx.fillRect(-car.length / 4, -car.width / 2 + 2, 7, car.width - 4);
     ctx.fillRect(car.length / 8, -car.width / 2 + 2, 4, car.width - 4);
 
@@ -888,6 +965,7 @@ export default function IntersectionSim({
     const isPrioritized = amb.requestId === prioritizedAmbulanceId;
 
     ctx.save();
+    if (amb.stale) ctx.globalAlpha = 0.45;
     ctx.translate(amb.x, amb.y);
     ctx.rotate(amb.angle);
 
@@ -897,42 +975,42 @@ export default function IntersectionSim({
     ctx.arc(0, 0, pulseRadius, 0, Math.PI * 2);
     ctx.strokeStyle = isDarurat
       ? isPrioritized
-        ? 'rgba(239, 68, 68, 0.65)'
-        : 'rgba(239, 68, 68, 0.35)'
-      : 'rgba(245, 158, 11, 0.35)';
+        ? 'rgba(213, 43, 58, 0.7)'
+        : 'rgba(213, 43, 58, 0.35)'
+      : 'rgba(217, 148, 22, 0.45)';
     ctx.lineWidth = isPrioritized ? 2.5 : 1.5;
     ctx.stroke();
 
     // Body Putih Ambulans
-    ctx.fillStyle = isDarurat ? '#FFFFFF' : '#FEF3C7';
-    ctx.strokeStyle = isDarurat ? '#EF4444' : '#F59E0B';
+    ctx.fillStyle = isDarurat ? '#FFFFFF' : '#FFF5DF';
+    ctx.strokeStyle = isDarurat ? '#D52B3A' : '#D99416';
     ctx.lineWidth = 1.5;
     ctx.fillRect(-amb.length / 2, -amb.width / 2, amb.length, amb.width);
     ctx.strokeRect(-amb.length / 2, -amb.width / 2, amb.length, amb.width);
 
     // Palang Medis di Atap
-    ctx.fillStyle = isDarurat ? '#EF4444' : '#D97706';
+    ctx.fillStyle = isDarurat ? '#D52B3A' : '#8A5A00';
     ctx.fillRect(-3, -6, 6, 12);
     ctx.fillRect(-6, -3, 12, 6);
 
     // Kaca Depan & Belakang
-    ctx.fillStyle = '#1E293B';
+    ctx.fillStyle = '#17191C';
     ctx.fillRect(amb.length / 2 - 9, -amb.width / 2 + 2, 5, amb.width - 4);
     ctx.fillRect(-amb.length / 2 + 2, -amb.width / 2 + 2, 3, amb.width - 4);
 
     // Lampu Bar Darurat
     const isRedFlash = Math.floor(amb.flashTimer) % 2 === 0;
     if (isDarurat) {
-      ctx.fillStyle = isRedFlash ? '#EF4444' : '#3B82F6';
+      ctx.fillStyle = isRedFlash ? '#D52B3A' : '#2C6AA0';
       ctx.shadowColor = ctx.fillStyle;
       ctx.shadowBlur = 10;
       ctx.fillRect(-1, -amb.width / 2 - 2, 4, 3);
-      ctx.fillStyle = !isRedFlash ? '#EF4444' : '#3B82F6';
+      ctx.fillStyle = !isRedFlash ? '#D52B3A' : '#2C6AA0';
       ctx.shadowColor = ctx.fillStyle;
       ctx.fillRect(-1, amb.width / 2 - 1, 4, 3);
     } else {
-      ctx.fillStyle = isRedFlash ? '#F59E0B' : '#94A3B8';
-      ctx.shadowColor = '#F59E0B';
+      ctx.fillStyle = isRedFlash ? '#D99416' : '#9CA3AF';
+      ctx.shadowColor = '#D99416';
       ctx.shadowBlur = 6;
       ctx.fillRect(-1, -amb.width / 2 - 2, 4, 3);
       ctx.fillRect(-1, amb.width / 2 - 1, 4, 3);
@@ -942,44 +1020,52 @@ export default function IntersectionSim({
 
     // Label Ambulans Floating
     ctx.save();
-    ctx.fillStyle = isDarurat ? '#EF4444' : '#F59E0B';
-    ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillStyle = isDarurat ? '#A91F2B' : '#8A5A00';
+    ctx.font = '700 10px Inter, sans-serif';
     ctx.textAlign = 'center';
-    const distText = amb.passed ? 'LEWAT' : `${Math.round(amb.distanceToStopLine)}m`;
-    ctx.fillText(
-      `🚑 ${amb.label} (${isDarurat ? 'DARURAT' : 'NON-DARURAT'}) · ${distText}`,
-      amb.x,
-      amb.y - 26
-    );
+    const distText = amb.passed ? 'LEWAT' : `${Math.round(amb.distanceToStopLine)} m`;
+    const staleText = amb.stale ? ` (${amb.staleLabel || 'data lama'})` : '';
+    const text = `${amb.label} ${isDarurat ? 'Darurat' : 'Non-Darurat'}, ${distText}${staleText}`;
+    if (amb.stale) ctx.globalAlpha = 0.8;
+    const tw = ctx.measureText(text).width + 12;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(amb.x - tw / 2, amb.y - 40, tw, 16);
+    ctx.fillStyle = isDarurat ? '#A91F2B' : '#8A5A00';
+    ctx.fillText(text, amb.x, amb.y - 28);
     ctx.restore();
   };
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs flex flex-col">
+    <div className="rounded-3xl border border-border-line bg-surface p-4 flex flex-col">
       {/* Header Panel */}
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-            Simulasi Canvas Persimpangan Rawamangun
+          <h3 className="text-[15px] font-bold text-text-main">
+            Persimpangan Rawamangun
           </h3>
           <p className="text-[11px] text-text-muted mt-0.5">
-            Lalu lintas lajur kiri · 6 Kepala TL (TLA, TLB, TLC) · 60 FPS
+            Lalu lintas lajur kiri, 6 kepala lampu (TLA, TLB, TLC)
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {activeAmbulances.length > 0 && (
+          {mode === 'terhubung' && (
+            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-success-bg text-success">
+              {liveAmbulances.filter((a) => a.sessionStatus === 'active').length} ambulans aktif (Firebase)
+            </span>
+          )}
+          {mode === 'simulasi' && activeAmbulances.length > 0 && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-error text-white animate-pulse">
               {activeAmbulances.length} AMBULANS AKTIF (simulasi)
             </span>
           )}
-          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-surface-2 text-text-muted">
-            {AMBULANCE_SPEED_KMH} km/jam · 700×700 px
+          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-surface-2 text-text-muted">
+            {AMBULANCE_SPEED_KMH} km/jam
           </span>
         </div>
       </div>
 
       {/* Canvas Element 1:1 Aspect Ratio */}
-      <div className="relative w-full aspect-square max-w-[700px] mx-auto rounded-lg bg-surface-2 border border-border-line overflow-hidden shadow-inner flex items-center justify-center">
+      <div className="relative w-full aspect-square max-w-175 mx-auto rounded-2xl bg-surface-2 border border-border-line overflow-hidden flex items-center justify-center">
         <canvas
           ref={canvasRef}
           width={700}
@@ -1010,7 +1096,7 @@ export default function IntersectionSim({
               >
                 Antrean: {queueDensityInfo.label.toUpperCase()} ({queueCount} kend.)
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/40 font-semibold">
+              <span className="px-2.5 py-1 rounded-full bg-info-bg text-info border border-info/30 font-semibold">
                 Hijau {queueDensityInfo.triggerDistanceMeters} m
               </span>
             </>
@@ -1021,9 +1107,9 @@ export default function IntersectionSim({
           <button
             type="button"
             onClick={onOpenControlPanel}
-            className="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-bold hover:bg-accent-hover transition-colors cursor-pointer shrink-0"
+            className="px-3.5 py-1.5 rounded-full bg-accent text-white text-xs font-bold hover:bg-accent-hover transition-colors cursor-pointer shrink-0"
           >
-            Buka Panel Kontrol →
+            Buka Panel Kontrol
           </button>
         )}
       </div>

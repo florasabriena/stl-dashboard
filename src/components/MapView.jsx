@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, CircleMarker } from 'react-leaf
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MAP_CONFIG } from '../config/constants.js';
+import Icon, { iconSvgString } from './Icons.jsx';
 
 /**
  * Custom divIcon untuk persimpangan dan ambulans.
@@ -13,19 +14,18 @@ function createIntersectionIcon() {
     className: 'custom-intersection-pin',
     html: `
       <div style="
-        background: #0E7490;
+        background: #D52B3A;
         width: 30px;
         height: 30px;
         border-radius: 50%;
         border: 2.5px solid #FFFFFF;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        box-shadow: 0 2px 8px rgba(23,25,28,0.25);
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 14px;
         cursor: pointer;
       ">
-        🚦
+        ${iconSvgString('trafficLight', { size: 16 })}
       </div>
     `,
     iconSize: [30, 30],
@@ -34,11 +34,11 @@ function createIntersectionIcon() {
   });
 }
 
-function createAmbulanceIcon(patientType = 'darurat') {
+function createAmbulanceIcon(patientType = 'darurat', stale = false) {
   const isDarurat = patientType === 'darurat';
-  const bgColor = isDarurat ? '#EF4444' : '#F59E0B';
-  const ringColor = isDarurat ? 'rgba(239, 68, 68, 0.4)' : 'rgba(245, 158, 11, 0.35)';
-  const shadowColor = isDarurat ? 'rgba(239, 68, 68, 0.8)' : 'rgba(245, 158, 11, 0.7)';
+  const bgColor = stale ? '#9CA3AF' : isDarurat ? '#D52B3A' : '#D99416';
+  const ringColor = isDarurat ? 'rgba(213, 43, 58, 0.35)' : 'rgba(217, 148, 22, 0.35)';
+  const shadowColor = isDarurat ? 'rgba(213, 43, 58, 0.55)' : 'rgba(217, 148, 22, 0.5)';
 
   return L.divIcon({
     className: 'custom-ambulance-pin',
@@ -56,7 +56,7 @@ function createAmbulanceIcon(patientType = 'darurat') {
           inset: 0;
           border-radius: 50%;
           background: ${ringColor};
-          animation: ping ${isDarurat ? '1.2s' : '2.2s'} cubic-bezier(0, 0, 0.2, 1) infinite;
+          ${stale ? '' : `animation: ping ${isDarurat ? '1.2s' : '2.2s'} cubic-bezier(0, 0, 0.2, 1) infinite;`}
         "></span>
         <div style="
           position: relative;
@@ -69,10 +69,9 @@ function createAmbulanceIcon(patientType = 'darurat') {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 16px;
           cursor: pointer;
         ">
-          🚑
+          ${iconSvgString('ambulance', { size: 17 })}
         </div>
       </div>
     `,
@@ -88,7 +87,8 @@ function createAmbulanceIcon(patientType = 'darurat') {
  * beserta marker persimpangan dan marker multi-ambulans.
  *
  * Catatan penting:
- * - Belum ada sumber data GPS nyata: tidak membuat listener Firebase untuk posisi ambulans.
+ * - Mode Terhubung hanya menampilkan koordinat yang benar-benar dikirim Android
+ *   (lat/lng pada sesi). Tidak ada posisi GPS buatan; fungsi simulasi hanya untuk Mode Simulasi.
  * - Arah kedatangan tetap dipilih pengguna di UI dan GPS tidak menggantikannya.
  * - Menggunakan divIcon & CircleMarker untuk menghindari masalah resolusi gambar ikon default Leaflet.
  */
@@ -96,6 +96,7 @@ export default function MapView({
   ambulancePosition = null,
   activeDirection = null,
   ambulances = [],
+  source = 'simulasi',
 }) {
   const center = useMemo(
     () => [MAP_CONFIG.latitude, MAP_CONFIG.longitude],
@@ -105,6 +106,7 @@ export default function MapView({
   const intersectionIcon = useMemo(() => createIntersectionIcon(), []);
   const daruratIcon = useMemo(() => createAmbulanceIcon('darurat'), []);
   const nonDaruratIcon = useMemo(() => createAmbulanceIcon('non-darurat'), []);
+  const staleIcon = useMemo(() => createAmbulanceIcon('darurat', true), []);
 
   // Normalisasi daftar ambulans dari props
   const normalizedAmbulances = useMemo(() => {
@@ -146,32 +148,32 @@ export default function MapView({
   }, [ambulances, ambulancePosition, activeDirection]);
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs flex flex-col">
+    <div className="rounded-3xl border border-border-line bg-surface p-4 flex flex-col">
       {/* Header Panel Peta */}
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <h3 className="text-[15px] font-bold text-text-main">
             Peta Geografis Persimpangan & Ambulans
           </h3>
           <p className="text-[11px] text-text-muted mt-0.5">
-            {MAP_CONFIG.name} · OpenStreetMap
+            {MAP_CONFIG.name}, OpenStreetMap
           </p>
         </div>
         <div className="flex items-center gap-2">
           {normalizedAmbulances.length > 0 ? (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-error text-white animate-pulse">
-              {normalizedAmbulances.length} Ambulans Terdeteksi (GPS Pendukung)
+              {normalizedAmbulances.length} ambulans {source === 'terhubung' ? '(Firebase)' : '(simulasi)'}
             </span>
           ) : (
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
-              GPS Standby
+            <span className="text-[10px] tabular-nums px-2 py-0.5 rounded-full bg-surface-2 text-text-muted">
+              {source === 'terhubung' ? 'Menunggu koordinat dari Android' : 'Standby'}
             </span>
           )}
         </div>
       </div>
 
       {/* Kontainer Peta Leaflet */}
-      <div className="w-full h-64 sm:h-72 rounded-lg border border-border-line overflow-hidden relative z-0">
+      <div className="w-full h-64 sm:h-72 rounded-2xl border border-border-line overflow-hidden relative z-0">
         <MapContainer
           center={center}
           zoom={MAP_CONFIG.zoom || 17}
@@ -190,8 +192,8 @@ export default function MapView({
             center={center}
             radius={40}
             pathOptions={{
-              color: '#0E7490',
-              fillColor: '#22D3EE',
+              color: '#A91F2B',
+              fillColor: '#D52B3A',
               fillOpacity: 0.12,
               weight: 1.5,
               dashArray: '4, 4',
@@ -201,18 +203,18 @@ export default function MapView({
           {/* Marker Persimpangan Smart Traffic Light (divIcon) */}
           <Marker position={center} icon={intersectionIcon}>
             <Popup>
-              <div className="text-xs p-1 text-slate-800">
-                <div className="font-bold text-sm text-cyan-800">
+              <div className="text-xs p-1 text-text-main">
+                <div className="font-bold text-sm text-accent">
                   {MAP_CONFIG.name}
                 </div>
-                <div className="text-[11px] text-slate-600 mt-0.5">
+                <div className="text-[11px] text-text-muted mt-0.5">
                   Smart Traffic Light Kelompok 12
                 </div>
-                <div className="font-mono text-[10px] text-slate-500 mt-1">
+                <div className="tabular-nums text-[10px] text-text-muted mt-1">
                   Koordinat: {MAP_CONFIG.latitude.toFixed(4)}°, {MAP_CONFIG.longitude.toFixed(4)}°
                 </div>
-                <div className="text-[10px] text-slate-600 mt-1 border-t border-slate-200 pt-1">
-                  6 Kepala TL (TLA, TLB, TLC) · 3 Fase
+                <div className="text-[10px] text-text-muted mt-1 border-t border-border-line pt-1">
+                  6 kepala lampu (TLA, TLB, TLC), 3 fase
                 </div>
               </div>
             </Popup>
@@ -225,27 +227,31 @@ export default function MapView({
               <Marker
                 key={amb.requestId || `${amb.direction}-${amb.label}`}
                 position={[amb.lat, amb.lng]}
-                icon={isDarurat ? daruratIcon : nonDaruratIcon}
+                icon={amb.stale ? staleIcon : isDarurat ? daruratIcon : nonDaruratIcon}
               >
                 <Popup>
-                  <div className="text-xs p-1 text-slate-800">
-                    <div className={`font-bold flex items-center gap-1 ${isDarurat ? 'text-red-600' : 'text-amber-600'}`}>
-                      <span>🚑</span> {amb.label || 'Ambulans'} ({isDarurat ? 'DARURAT' : 'NON-DARURAT'})
+                  <div className="text-xs p-1 text-text-main">
+                    <div className={`font-bold flex items-center gap-1 ${isDarurat ? 'text-error' : 'text-warning'}`}>
+                      <Icon name="ambulance" size={14} /> {amb.label || 'Ambulans'} ({isDarurat ? 'Darurat' : 'Non-Darurat'})
                     </div>
-                    <div className="text-[11px] text-slate-700 mt-0.5">
+                    <div className="text-[11px] text-text-main mt-0.5">
                       Arah kedatangan:{' '}
                       <strong>{amb.direction || 'Dipilih Pengguna'}</strong>
                     </div>
                     {typeof amb.distanceToStopLine === 'number' && (
-                      <div className="text-[11px] text-slate-700">
+                      <div className="text-[11px] text-text-main">
                         Jarak ke garis henti: <strong>{amb.distanceToStopLine.toFixed(1)} m</strong> (40 km/jam)
                       </div>
                     )}
-                    <div className="font-mono text-[10px] text-slate-500 mt-1">
+                    <div className="tabular-nums text-[10px] text-text-muted mt-1">
                       Lat: {amb.lat.toFixed(5)}°, Lng: {amb.lng.toFixed(5)}°
                     </div>
-                    <div className="text-[10px] text-slate-500 mt-1 border-t border-slate-200 pt-1">
-                      Catatan: Arah tetap ditentukan oleh pilihan pengguna.
+                    <div className="text-[10px] text-text-muted mt-1 border-t border-border-line pt-1">
+                      {amb.stale
+                        ? 'Data lama: posisi terakhir yang diterima dari Android.'
+                        : source === 'terhubung'
+                          ? 'Posisi dari aplikasi Android (Firebase).'
+                          : 'Posisi simulasi; arah dipilih pengguna.'}
                     </div>
                   </div>
                 </Popup>

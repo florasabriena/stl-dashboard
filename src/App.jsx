@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from './lib/firebase';
+import Icon from './components/Icons';
+import { Notice } from './components/ui';
+import AmbulanceAccountManagement from './components/AmbulanceAccountManagement';
+import LiveAmbulancePanel from './components/LiveAmbulancePanel';
+import { resolveRole, roleDenialMessage } from './lib/authRole';
+import { useAmbulanceAccounts } from './lib/useAmbulanceAccounts';
+import { useAmbulanceSessions, useAmbulanceCheckpoints } from './lib/ambulanceSessions';
 import ConnectionBar from './components/ConnectionBar';
 import StatusCard from './components/StatusCard';
 import LampPanel from './components/LampPanel';
@@ -90,6 +97,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dasbor');
   const [showLogin, setShowLogin] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  // Status login dipisah dari pilihan mode. Role: 'operator' | null (sudah diverifikasi dari token)
+  const [authRole, setAuthRole] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authNotice, setAuthNotice] = useState('');
+  const pendingConnectedRef = useRef(false);
+  const isOperator = !!currentUser && authRole === 'operator';
 
   // Status FSM Simulasi
   const [fsmState, setFsmState] = useState(() => createInitialFSMState());
@@ -172,20 +185,50 @@ export default function App() {
     ]);
   }, []);
 
-  // 1. Pantau Status Autentikasi Firebase
+  // 1. Pantau Status Autentikasi Firebase dan periksa role operator
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
+    let cancelled = false;
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
-      if (user) {
-        addLog('SYS', `[AUTH] Berhasil masuk sebagai: ${user.email}`, false);
+      if (!user) {
+        setAuthRole(null);
+        setAuthChecking(false);
+        return;
       }
+      setAuthChecking(true);
+      const result = await resolveRole(user);
+      if (cancelled) return;
+      if (result.ok) {
+        setAuthRole('operator');
+        setAuthNotice('');
+        addLog('SYS', `[AUTH] Operator masuk: ${user.email}`, false);
+        if (pendingConnectedRef.current) {
+          pendingConnectedRef.current = false;
+          setMode('terhubung');
+        }
+      } else {
+        // Akun ambulans, role tidak valid, nonaktif, atau gagal diperiksa: tidak diberi akses.
+        setAuthRole(null);
+        setAuthNotice(roleDenialMessage(result.code));
+        pendingConnectedRef.current = false;
+        try {
+          await signOut(auth);
+        } catch {
+          /* sesi sudah berakhir */
+        }
+      }
+      setAuthChecking(false);
     });
-    return () => unsubAuth();
+    return () => {
+      cancelled = true;
+      unsubAuth();
+    };
   }, [addLog]);
 
   // Handler ganti mode (Mode Terhubung wajib login)
   const handleModeChange = (newMode) => {
-    if (newMode === 'terhubung' && !currentUser) {
+    if (newMode === 'terhubung' && !isOperator) {
+      pendingConnectedRef.current = true;
       setShowLogin(true);
       return;
     }
@@ -198,10 +241,9 @@ export default function App() {
       const email = currentUser?.email;
       await signOut(auth);
       addLog('SYS', `[AUTH] Pengguna ${email || ''} telah keluar.`, false);
-      // Kembali ke mode simulasi jika sedang di mode terhubung
-      if (mode === 'terhubung') {
-        setMode('simulasi');
-      }
+      // Listener sesi ambulan dilepas otomatis karena isOperator menjadi false.
+      if (mode === 'terhubung') setMode('simulasi');
+      if (activeTab === 'akun') setActiveTab('dasbor');
     } catch (err) {
       console.error('Logout error:', err);
     }
@@ -286,6 +328,38 @@ export default function App() {
   const connectedLogs = useMemo(() => {
     return buildConnectedLogList(liveCommands, liveResponses);
   }, [liveCommands, liveResponses]);
+
+  // 4b. Akun dan sesi ambulans (hanya operator; listener dilepas saat logout atau ganti mode)
+  const accountsState = useAmbulanceAccounts({ enabled: isOperator });
+  const ambulanceSessions = useAmbulanceSessions({
+    enabled: isOperator && mode === 'terhubung',
+    accounts: accountsState.accounts,
+  });
+  const checkpointData = useAmbulanceCheckpoints({
+    enabled: isOperator && mode === 'terhubung',
+    uids: ambulanceSessions.slots.map((s) => s.uid),
+  });
+  const liveSessions = useMemo(
+    () => (mode === 'terhubung' ? ambulanceSessions.slots.filter((s) => s.hasSession) : []),
+    [mode, ambulanceSessions.slots]
+  );
+  // Posisi peta aktual: hanya koordinat yang dikirim Android, tanpa GPS buatan.
+  const liveMapAmbulances = useMemo(
+    () =>
+      liveSessions
+        .filter((s) => s.hasPosition && (s.sessionStatus === 'active' || s.sessionStatus === 'arrived'))
+        .map((s) => ({
+          requestId: s.uid,
+          label: s.label,
+          lat: s.lat,
+          lng: s.lng,
+          direction: s.direction,
+          patientType: s.patientType === 'non-darurat' ? 'non-darurat' : 'darurat',
+          distanceToStopLine: s.distanceRemaining,
+          stale: s.freshness !== 'live',
+        })),
+    [liveSessions]
+  );
 
   // 5. Loop Timer Simulasi FSM Lokal (Mode Simulasi)
   useEffect(() => {
@@ -648,19 +722,24 @@ export default function App() {
     addLog('SYS', '[SIMULASI] Simulasi di-reset ke STARTUP_ALL_RED (3 s).');
   }, [addLog]);
 
+  // Halaman Akun Ambulans hanya untuk operator
+  const tab = activeTab === 'akun' && !isOperator ? 'dasbor' : activeTab;
+
   if (showLogin) {
     return (
       <Login
         isOpen={showLogin}
-        onClose={() => setShowLogin(false)}
-        onSuccess={() => {
+        onClose={() => {
+          pendingConnectedRef.current = false;
           setShowLogin(false);
-          setMode('terhubung');
         }}
+        onSuccess={() => setShowLogin(false)}
         onSwitchToSimulation={() => {
+          pendingConnectedRef.current = false;
           setShowLogin(false);
           setMode('simulasi');
         }}
+        notice={authNotice}
       />
     );
   }
@@ -668,107 +747,117 @@ export default function App() {
   return (
     <div className="min-h-screen bg-app-bg text-text-main transition-colors">
       {/* HEADER */}
-      <header className="sticky top-0 z-40 border-b border-border-line bg-surface/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-border-line bg-surface/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Judul & Tag */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[19px] font-bold tracking-tight text-text-main">
-              Smart Traffic Light Rawamangun
-            </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full border border-warning/40 text-warning bg-warning/10">
-              Prototipe simulasi akademik
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex items-center gap-1 rounded-full bg-text-main px-2.5 py-2"
+            >
+              <span className="w-2 h-2 rounded-full bg-tl-red" />
+              <span className="w-2 h-2 rounded-full bg-tl-yellow" />
+              <span className="w-2 h-2 rounded-full bg-tl-green" />
             </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-lg font-extrabold tracking-tight text-text-main">
+                Smart Traffic Light Rawamangun
+              </h1>
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-warning-bg text-warning">
+                Prototipe simulasi akademik
+              </span>
+            </div>
           </div>
 
           {/* Navigasi Halaman, Saklar Mode, dan Tombol Akun */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             {/* Tab Navigasi Halaman: Dasbor | Panel Kontrol */}
-            <nav className="flex items-center gap-1 text-xs" aria-label="Navigasi Halaman">
-              <button
-                type="button"
-                onClick={() => setActiveTab('dasbor')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                  activeTab === 'dasbor'
-                    ? 'bg-accent text-slate-950 font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-main hover:bg-surface-2'
-                }`}
-              >
-                Dasbor
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('kontrol')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                  activeTab === 'kontrol'
-                    ? 'bg-accent text-slate-950 font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-main hover:bg-surface-2'
-                }`}
-              >
-                Panel Kontrol
-              </button>
+            <nav
+              className="flex items-center gap-1 p-1 rounded-full bg-surface-2 text-sm"
+              aria-label="Navigasi Halaman"
+            >
+              {[
+                ['dasbor', 'Dasbor'],
+                ['kontrol', 'Panel Kontrol'],
+                ...(isOperator ? [['akun', 'Akun Ambulans']] : []),
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`px-4 h-9 rounded-full font-semibold transition-colors cursor-pointer ${
+                    tab === id
+                      ? 'bg-accent text-white'
+                      : 'text-text-main/80 hover:text-text-main'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </nav>
 
             {mode === 'simulasi' ? (
-              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-accent/15 text-accent border border-accent/30 tracking-wide">
-                MODE SIMULASI
+              <span className="text-xs font-bold px-3 h-7 inline-flex items-center rounded-full bg-info-bg text-info">
+                Mode Simulasi
               </span>
             ) : (
-              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-success/15 text-success border border-success/30 tracking-wide flex items-center gap-1.5">
+              <span className="text-xs font-bold px-3 h-7 rounded-full bg-success-bg text-success inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-                MODE TERHUBUNG
+                Mode Terhubung
               </span>
             )}
 
             {/* Segmented Switch */}
-            <div className="flex p-0.5 rounded-lg bg-surface-2 border border-border-line text-xs">
-              <button
-                type="button"
-                onClick={() => handleModeChange('simulasi')}
-                className={`px-3 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${
-                  mode === 'simulasi'
-                    ? 'bg-accent text-slate-950 font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-main'
-                }`}
-              >
-                Simulasi
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('terhubung')}
-                className={`px-3 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${
-                  mode === 'terhubung'
-                    ? 'bg-accent text-slate-950 font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-main'
-                }`}
-              >
-                Terhubung
-              </button>
+            <div className="flex items-center gap-1 p-1 rounded-full bg-surface-2 text-sm">
+              {[
+                ['simulasi', 'Simulasi'],
+                ['terhubung', 'Terhubung'],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleModeChange(id)}
+                  className={`px-4 h-9 rounded-full font-semibold transition-colors cursor-pointer ${
+                    mode === id
+                      ? 'bg-accent text-white'
+                      : 'text-text-main/80 hover:text-text-main'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {/* Tombol Profil / Keluar / Login */}
-            {currentUser ? (
-              <div className="flex items-center gap-2 pl-1 border-l border-border-line">
-                <span
-                  className="text-xs text-text-muted px-2 py-1 rounded-md bg-surface-2 border border-border-line max-w-[150px] truncate"
-                  title={currentUser.email}
-                >
-                  👤 {currentUser.email}
+            {/* Profil Operator / Keluar / Login */}
+            {isOperator ? (
+              <div className="flex items-center gap-2 pl-3 border-l border-border-line">
+                <span className="flex items-center gap-2 h-10 pl-1.5 pr-3.5 rounded-full bg-surface-2 max-w-65">
+                  <span className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center">
+                    <Icon name="user" size={15} />
+                  </span>
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-xs font-bold text-text-main truncate" title={currentUser.email}>
+                      {currentUser.email}
+                    </span>
+                    <span className="block text-[10px] font-semibold text-text-muted">Operator</span>
+                  </span>
                 </span>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-border-line bg-surface-2 hover:bg-error/15 hover:text-error hover:border-error/40 text-text-muted transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold px-4 h-10 rounded-full border border-border-line bg-surface text-text-main hover:bg-error-bg hover:text-error transition-colors cursor-pointer"
                 >
-                  Keluar
+                  <Icon name="logout" size={16} /> Keluar
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowLogin(true)}
-                className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-line bg-surface-2 hover:bg-surface-2/80 text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                disabled={authChecking && !!currentUser}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold px-5 h-10 rounded-full border border-border-line bg-surface text-text-main hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-60"
               >
-                Login
+                <Icon name="user" size={16} /> Login
               </button>
             )}
           </div>
@@ -778,29 +867,46 @@ export default function App() {
       {/* KONTEN UTAMA */}
       <main className="max-w-7xl mx-auto px-4 py-6">
         {/* Gate Perlindungan: Mode Terhubung hanya bisa dibuka setelah Login */}
-        {mode === 'terhubung' && !currentUser ? (
-          <div className="max-w-md mx-auto my-12 p-8 rounded-xl border border-border-line bg-surface text-center shadow-xl">
-            <div className="w-14 h-14 rounded-full bg-accent/15 text-accent flex items-center justify-center mx-auto mb-3 text-2xl border border-accent/30">
-              🔒
+        {authNotice && (
+          <div className="mb-4 max-w-3xl mx-auto">
+            <div className="relative">
+              <Notice tone="red" icon="alert">{authNotice}</Notice>
+              <button
+                type="button"
+                onClick={() => setAuthNotice('')}
+                aria-label="Tutup pemberitahuan"
+                className="absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center text-error hover:bg-surface/60 cursor-pointer"
+              >
+                <Icon name="x" size={14} />
+              </button>
             </div>
-            <h2 className="text-base font-bold text-text-main mb-1.5">
-              Akses Mode Terhubung Dibatasi
+          </div>
+        )}
+        {mode === 'terhubung' && !isOperator ? (
+          <div className="max-w-md mx-auto my-12 p-8 rounded-3xl border border-border-line bg-surface text-center">
+            <div className="w-14 h-14 rounded-full bg-accent-tint text-accent flex items-center justify-center mx-auto mb-4">
+              <Icon name="lock" size={26} />
+            </div>
+            <h2 className="text-lg font-extrabold text-text-main mb-1.5">
+              Akses Mode Terhubung dibatasi
             </h2>
-            <p className="text-xs text-text-muted mb-6 leading-relaxed">
-              Mode Terhubung hanya bisa dibuka setelah login dengan akun Firebase resmi. Mode Simulasi tetap terbuka tanpa login.
+            <p className="text-sm text-text-muted mb-6 leading-relaxed">
+              {authChecking && currentUser
+                ? 'Memeriksa hak akses akun...'
+                : 'Mode Terhubung hanya dapat dibuka oleh akun operator. Mode Simulasi tetap terbuka tanpa login.'}
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowLogin(true)}
-                className="px-4 py-2.5 rounded-lg bg-accent text-surface text-xs font-bold hover:bg-accent-hover transition-colors shadow-xs cursor-pointer"
+                className="px-6 h-12 rounded-full bg-accent text-white text-base font-bold hover:bg-accent-hover transition-colors cursor-pointer"
               >
-                Masuk Sekarang
+                Masuk sebagai operator
               </button>
               <button
                 type="button"
                 onClick={() => setMode('simulasi')}
-                className="px-4 py-2.5 rounded-lg bg-surface-2 text-text-muted hover:text-text-main text-xs font-semibold transition-colors border border-border-line cursor-pointer"
+                className="px-6 h-12 rounded-full bg-surface text-text-main text-sm font-semibold hover:bg-surface-2 transition-colors border border-border-line cursor-pointer"
               >
                 Tetap di Mode Simulasi
               </button>
@@ -811,7 +917,7 @@ export default function App() {
             {/* HALAMAN UTAMA: DASBOR (tetap ter-mount agar simulasi canvas 60 FPS berjalan mulus saat di Panel Kontrol) */}
             <div
               className={`grid grid-cols-1 min-[881px]:grid-cols-12 gap-6 items-start ${
-                activeTab === 'dasbor' ? '' : 'hidden'
+                tab === 'dasbor' ? '' : 'hidden'
               }`}
             >
               {/* KOLOM KIRI (Canvas Persimpangan, MapView, Log) */}
@@ -825,6 +931,7 @@ export default function App() {
                   trafficScenario={trafficScenario}
                   resetVersion={resetVersion}
                   activeAmbulances={mode === 'simulasi' ? activeAmbulances : []}
+                  liveAmbulances={liveSessions}
                   prioritizedAmbulanceId={mode === 'simulasi' ? prioritizedAmbulanceId : null}
                   queueCount={effectiveQueueCount}
                   queueDensityInfo={queueDensityInfo}
@@ -836,7 +943,8 @@ export default function App() {
                   onOpenControlPanel={() => setActiveTab('kontrol')}
                 />
                 <MapView
-                  ambulances={mode === 'simulasi' ? getSimulatedGpsPositions(activeAmbulances) : []}
+                  source={mode}
+                  ambulances={mode === 'simulasi' ? getSimulatedGpsPositions(activeAmbulances) : liveMapAmbulances}
                 />
                 <LogPanel
                   logs={logs}
@@ -862,6 +970,7 @@ export default function App() {
                   liveEsp32Status={liveEsp32Status}
                   localCountdown={localCountdown}
                 />
+                {mode === 'terhubung' && <LiveAmbulancePanel sessions={ambulanceSessions} />}
                 <LampPanel
                   fsmState={fsmState}
                   mode={mode}
@@ -876,7 +985,7 @@ export default function App() {
             </div>
 
             {/* HALAMAN PANEL KONTROL */}
-            {activeTab === 'kontrol' && (
+            {tab === 'kontrol' && (
               <ControlPanel
                 mode={mode}
                 fsmState={fsmState}
@@ -907,7 +1016,14 @@ export default function App() {
                 firebaseConnected={firebaseConnected}
                 esp32Age={esp32Age}
                 backendAge={backendAge}
+                liveSlots={ambulanceSessions.slots}
+                checkpoints={checkpointData}
               />
+            )}
+
+            {/* HALAMAN AKUN AMBULANS (khusus operator) */}
+            {tab === 'akun' && isOperator && (
+              <AmbulanceAccountManagement accountsState={accountsState} />
             )}
           </>
         )}

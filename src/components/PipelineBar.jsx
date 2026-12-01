@@ -12,12 +12,12 @@ export default function PipelineBar({ activeStep = 0, isPriorityActive = false, 
 
   if (isConnectedMode) {
     return (
-      <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs">
+      <div className="rounded-3xl border border-border-line bg-surface p-4">
         <div className="flex items-center justify-between mb-2 border-b border-border-line pb-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <h3 className="text-[15px] font-bold text-text-main">
             Jalur Data Sistem
           </h3>
-          <span className="text-[10px] text-text-muted font-mono bg-surface-2 px-2 py-0.5 rounded-full">
+          <span className="text-[10px] text-text-muted tabular-nums bg-surface-2 px-2 py-0.5 rounded-full">
             Read-Only
           </span>
         </div>
@@ -39,9 +39,9 @@ export default function PipelineBar({ activeStep = 0, isPriorityActive = false, 
   ];
 
   return (
-    <div className="rounded-xl border border-border-line bg-surface p-4 shadow-xs">
+    <div className="rounded-3xl border border-border-line bg-surface p-4">
       <div className="flex items-center justify-between mb-3 border-b border-border-line pb-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+        <h3 className="text-[15px] font-bold text-text-main">
           Jalur Data Prioritas Ambulans (Simulasi)
         </h3>
         <span className="text-[10px] text-warning bg-warning/10 border border-warning/30 px-2 py-0.5 rounded-full font-medium">
@@ -57,9 +57,9 @@ export default function PipelineBar({ activeStep = 0, isPriorityActive = false, 
           return (
             <div
               key={stage.id}
-              className={`rounded-lg p-2.5 border text-center transition-all ${
+              className={`rounded-2xl p-2.5 border text-center transition-all ${
                 isCurrent
-                  ? 'border-accent bg-accent/20 shadow-xs ring-1 ring-accent'
+                  ? 'border-accent bg-accent/20 ring-1 ring-accent'
                   : isActive
                   ? 'border-accent/40 bg-accent/10'
                   : 'border-border-line bg-surface-2 opacity-50'

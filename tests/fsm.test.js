@@ -239,4 +239,3 @@ describe('Smart Traffic Light Rawamangun - FSM & Konfigurasi 13 State', () => {
     assert.equal(getFirebaseAuthErrorMessage('auth/unknown-error'), 'Gagal masuk. Silakan periksa kembali email dan kata sandi Anda.');
   });
 });
-
