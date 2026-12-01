@@ -118,3 +118,33 @@ test('dasbor tidak memakai emoji pada kode antarmuka', () => {
     assert.ok(!emoji.test(readFileSync(f, 'utf8')), `${f} berisi emoji`);
   }
 });
+
+test('kontrak: field yang ditulis aplikasi Android terbaca dashboard', () => {
+  const s = normalizeSession('uid1', {
+    simulation: {
+      ambulance_id: 'amb-1', ambulance_name: 'Ambulans 1', approach_direction: 'Utara',
+      target_traffic_light: 'TL2', controller_group: 'A', status: 'running',
+      priority_request_status: 'queued', priority_group: 'A',
+    },
+    live: {
+      latitude: -6.1955, longitude: 106.874, distance_travelled_m: 12.5,
+      distance_remaining_m: 137.5, status: 'WAITING', updated_at: Date.now(),
+    },
+  });
+  assert.equal(s.direction, 'Utara');
+  assert.equal(s.targetLamp, 'TL2');
+  assert.equal(s.distanceTraveled, 12.5);
+  assert.equal(s.sessionStatus, 'active');
+  assert.equal(s.isWaiting, true);
+  assert.equal(s.priority.requestStatus, 'queued');
+});
+
+test('kontrak: checkpoint aplikasi (distance_end_m, delta_seconds) terbaca', () => {
+  const c = normalizeCheckpoint('uid1', 'cp_00003', {
+    distance_end_m: 15, delta_seconds: 0.45, cumulative_seconds: 1.35,
+    waiting_seconds: 0, includes_wait: false,
+  });
+  assert.equal(c.distanceM, 15);
+  assert.equal(c.intervalS, 0.45);
+  assert.equal(c.waiting, false);
+});

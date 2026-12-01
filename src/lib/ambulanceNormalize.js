@@ -81,7 +81,7 @@ export function normalizeSessionStatus(v) {
   if (/(manual|selesai|finish|done)/.test(s) && !/arriv|tiba/.test(s)) return 'manual_finish';
   if (/(arriv|tiba|sampai|passed|lewat)/.test(s)) return 'arrived';
   if (/(fail|gagal|error)/.test(s)) return 'failed';
-  if (/(active|aktif|running|berjalan|moving|ongoing|started)/.test(s)) return 'active';
+  if (/(active|aktif|running|berjalan|moving|waiting|menunggu|ongoing|started)/.test(s)) return 'active';
   return 'unknown';
 }
 
@@ -140,6 +140,16 @@ export function normalizeSession(uid, raw, accountsByUid = {}) {
     targetLamp: rawTargetLamp || null,
     targetGroup: resolvedGroup,
     simStatus: cleanText(pick(merged, f.simStatus)) || null,
+    // WAITING = ambulans berhenti di garis henti menunggu hijau.
+    isWaiting: /^(waiting|menunggu)$/i.test(cleanText(pick(live, f.sessionStatus))),
+    priority: {
+      requestStatus: cleanText(pick(merged, f.priorityRequestStatus)).toLowerCase() || null,
+      group: cleanText(pick(merged, f.priorityGroup)).toUpperCase() || null,
+      ackStatus: cleanText(pick(merged, f.priorityAckStatus)) || null,
+      error: cleanText(pick(merged, f.priorityError)) || null,
+      retryCount: toNumber(pick(merged, f.priorityRetryCount)) ?? 0,
+      releaseStatus: cleanText(pick(merged, f.priorityReleaseStatus)).toLowerCase() || null,
+    },
     sessionStatus,
     priorityRequestStatus: cleanText(sim?.priority_request_status) || null,
     lat: toNumber(pick(merged, f.lat)),

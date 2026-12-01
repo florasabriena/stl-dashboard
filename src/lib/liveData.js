@@ -130,6 +130,14 @@ export function subscribeToEsp32Status(callback) {
       priority_active: !!data.priority_active,
       priority_group: data.priority_group ? String(data.priority_group).trim() : '-',
       priority_hold: !!data.priority_hold,
+      priorityActive: !!data.priority_active,
+      priorityGroup: data.priority_group && data.priority_group !== '-' ? String(data.priority_group) : null,
+      priorityHold: !!data.priority_hold,
+      priorityStage: data.priority_stage ? String(data.priority_stage) : 'NONE',
+      priorityPendingGroup:
+        data.priority_pending_group && data.priority_pending_group !== '-'
+          ? String(data.priority_pending_group)
+          : null,
       updated_at: data.updated_at ? String(data.updated_at) : null,
       receivedAt: Date.now(), // Jam browser saat data diterima untuk hitung mundur lokal
     };
@@ -211,6 +219,12 @@ export function subscribeToResponses(callback) {
       condition: item.condition ? escapeText(item.condition) : null,
       remaining_seconds:
         item.remaining_seconds != null ? Number(item.remaining_seconds) : null,
+      priority_active: item.priority_active,
+      priority_group: item.priority_group,
+      priority_hold: item.priority_hold,
+      priority_stage: item.priority_stage,
+      group: item.group,
+      status: item.status,
       raw: item,
     }));
 
@@ -256,13 +270,20 @@ export function buildConnectedLogList(commands = [], responses = []) {
           phase: res.phase || 'UNKNOWN',
           condition: res.condition || 'UNKNOWN',
           remaining_seconds: res.remaining_seconds,
+          priority_active: res.priority_active,
+          priority_group: res.priority_group,
+          priority_hold: res.priority_hold,
+          priority_stage: res.priority_stage,
         });
       } else {
         jsonlPayload = JSON.stringify({
           type: 'ACK',
           id: res.id,
           cmd: res.cmd || 'PING',
-          message: res.message || 'PONG',
+          // PONG hanya untuk PING; PRIORITY/RELEASE menampilkan group & status ACK.
+          message: !res.cmd || res.cmd === 'PING' ? res.message || 'PONG' : res.message,
+          group: res.group,
+          status: res.status,
         });
       }
     } else if (res.type === 'TIMEOUT') {

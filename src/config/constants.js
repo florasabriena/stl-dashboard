@@ -271,10 +271,10 @@ export const HARDWARE_CONFIG = {
  * Ambang Kedaluwarsa Data & Timeout (docs/firebase-schema.md bagian 5)
  */
 export const THRESHOLDS = {
-  esp32StaleSeconds: 10,       // esp32/status.updated_at tidak berubah > 10 s = basi
+  esp32StaleSeconds: 5,        // esp32/status.updated_at tidak berubah > 5 s = basi (backend poll tiap 1 s)
   backendOfflineSeconds: 30,   // backend/status.last_seen tidak berubah > 30 s = mati
   serialTimeoutSeconds: 4,     // Timeout balasan ESP32 ke backend
-  maxHoldPrioritySeconds: 30,  // Batas aman tahan hijau ambulans (PRD 10)
+  maxHoldPrioritySeconds: 60,  // Batas aman tahan hijau ambulans; SAMA dengan firmware (PRIORITY_MAX_GREEN_HOLD_MS)
   postClearHoldSeconds: 2,     // Tambahan tahan hijau setelah ambulans lewat (PRD 10)
 };
 
@@ -283,8 +283,9 @@ export const THRESHOLDS = {
  */
 export const MAP_CONFIG = {
   name: 'Persimpangan Rawamangun Muka / Jl. Pemuda',
-  latitude: -6.1950,
-  longitude: 106.8830,
+  // Titik tengah sudut P1-P4 dari /map_config (Firebase).
+  latitude: -6.196964,
+  longitude: 106.874146,
   timezone: 'Asia/Jakarta', // WIB (UTC+7)
   zoom: 17,
 };
@@ -295,13 +296,13 @@ export const MAP_CONFIG = {
 export const AMBULANCE_SPEED_KMH = 40; // Kecepatan standar ambulans (40 km/jam)
 export const AMBULANCE_SPEED_MPS = AMBULANCE_SPEED_KMH / 3.6; // ~11.111 m/s
 export const PIXELS_PER_METER = 1.5; // Skala kanvas: 1.5 px = 1 meter (150 m = 225 px)
-export const AMBULANCE_SPAWN_DISTANCE_METERS = 155; // Jarak awal ambulans sebelum garis henti (m)
+export const AMBULANCE_SPAWN_DISTANCE_METERS = 150; // Jarak awal ambulans sebelum garis henti (m); sama dengan backend & aplikasi
+export const PRIORITY_TRIGGER_DISTANCE_METERS = 150; // Jarak pemicu PRIORITY (backend selalu 150 m)
 
 /**
- * Klasifikasi kepadatan antrean & jarak trigger lampu hijau ambulans
- * - Rendah (<= 5 kendaraan): lampu hijau di 50 m
- * - Sedang (6..15 kendaraan): lampu hijau di 100 m
- * - Tinggi (> 15 kendaraan): lampu hijau di 150 m
+ * Klasifikasi kepadatan antrean (data YOLO).
+ * Jarak pemicu lampu hijau SAMA untuk semua tingkat: 150 m, sesuai backend
+ * (PRIORITY_TRIGGER_DISTANCE_METERS). Kepadatan hanya menjadi informasi.
  */
 export const QUEUE_DENSITY_LEVELS = {
   RENDAH: {
@@ -309,7 +310,7 @@ export const QUEUE_DENSITY_LEVELS = {
     label: 'Rendah',
     rule: '≤ 5 kendaraan',
     maxCount: 5,
-    triggerDistanceMeters: 50,
+    triggerDistanceMeters: 150,
     color: '#138052',
   },
   SEDANG: {
@@ -317,7 +318,7 @@ export const QUEUE_DENSITY_LEVELS = {
     label: 'Sedang',
     rule: '6–15 kendaraan',
     maxCount: 15,
-    triggerDistanceMeters: 100,
+    triggerDistanceMeters: 150,
     color: '#D99416',
   },
   TINGGI: {
@@ -401,7 +402,7 @@ export const AMBULANCE_IDENTITIES = [
 
 /** Ambang kesegaran data sesi ambulans (detik). Nilai ini perlu disepakati dengan tim Android. */
 export const AMBULANCE_FRESHNESS = {
-  staleSeconds: 10,     // timestamp tidak berubah > 10 s: data lama
+  staleSeconds: 5,      // timestamp tidak berubah > 5 s: data lama (aplikasi kirim tiap 1 s)
   expiredSeconds: 120,  // tidak berubah > 120 s: sesi dianggap kedaluwarsa
 };
 
@@ -437,13 +438,20 @@ export const AMBULANCE_CONTRACT = {
     distanceRemaining: ['distance_remaining_m', 'distance_to_intersection_m', 'distance_remaining', 'remaining_m'],
     speedKmh: ['speed_kmh', 'speed', 'speed_kph'],
     updatedAt: ['updated_at', 'timestamp', 'ts', 'last_update'],
+    // Status PRIORITY yang ditulis backend ke simulation/*
+    priorityRequestStatus: ['priority_request_status'],
+    priorityGroup: ['priority_group'],
+    priorityAckStatus: ['priority_ack_status'],
+    priorityError: ['priority_error'],
+    priorityRetryCount: ['priority_retry_count'],
+    priorityReleaseStatus: ['priority_release_status'],
   },
   /**
-   * Node aktual pada Firebase RTDB (checkpoints per sesi & analisis kepadatan webcam/CCTV).
+   * Aplikasi menulis checkpoint ke ambulance/checkpoints/{uid}/cp_xxxxx.
    */
   checkpoints: {
     enabled: true,
-    path: (uid) => `ambulance/sessions/${uid}/checkpoints`,
+    path: (uid) => `ambulance/checkpoints/${uid}`,
   },
   queue: {
     enabled: true,

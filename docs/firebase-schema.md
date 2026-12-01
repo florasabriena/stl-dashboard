@@ -146,7 +146,7 @@ Tidak ada field `version`, tidak ada pesan `DONE`, dan tidak ada `SET_PHASE`.
 
 ## 7. Yang BELUM tersedia (jangan dikarang)
 
-1. **Prioritas ambulans.** Firmware dan backend baru menerima `PING` dan `STATUS`. Tidak ada perintah prioritas, tidak ada mode prioritas di status. Backend juga belum punya pemeriksaan kedaluwarsa perintah atau pemaksaan semua merah saat gangguan; firmware tetap menjalankan siklus otomatis. Mode terhubung hanya bisa menampilkan fase, kondisi, hitung mundur, respons perintah, dan status backend. Alur prioritas hanya boleh ditampilkan di mode simulasi, dengan label jelas.
+1. **Prioritas ambulans (DIPERBARUI).** Firmware kini menerima `PING`, `STATUS`, `PRIORITY`, dan `RELEASE`. `PRIORITY` memotong hijau kelompok lain (preemption, terburuk ±7 detik), lalu hijau ditahan (GREEN HOLD, maks. 60 detik) sampai `RELEASE`. `STATUS` melaporkan `priority_active`, `priority_group`, `priority_hold`, `priority_stage` (`NONE`/`PENDING`/`PREPARING`/`GREEN_HOLD`/`RELEASING`) dan `priority_pending_group`. Backend mengulang PRIORITY yang ditolak (tiap 2 dtk), menolak PRIORITY basi (>10 dtk), dan menunda RELEASE 3 detik setelah `ARRIVED`. Checkpoint aplikasi ada di `/ambulance/checkpoints/{uid}`.
 2. **GPS ambulans.** Tidak ada di backend. Jalur yang ditulis aplikasi Android belum dikonfirmasi; tanyakan sebelum membuat listener.
 3. **Wi-Fi dan Firebase di ESP32.** Belum aktif; seluruh data lewat USB-Serial dan backend.
 4. **Status ESP32 offline.** Backend tidak pernah menulis `esp32/status.online = false`; hilangnya ESP32 hanya terlihat dari `updated_at` yang berhenti berubah.

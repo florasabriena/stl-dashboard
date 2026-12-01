@@ -93,6 +93,12 @@ function AmbulanceCard({ a, liveEsp32Status = null }) {
             </InfoRow>
             <InfoRow label="Jarak ke persimpangan" emphasize>{fmtM(a.distanceRemaining)}</InfoRow>
             <InfoRow label="Jarak ditempuh">{fmtM(a.distanceTraveled)}</InfoRow>
+            <InfoRow label="Status prioritas">
+              {a.isWaiting ? 'Menunggu hijau · ' : ''}
+              {a.priority?.requestStatus || '-'}
+              {a.priority?.retryCount ? ` (retry ${a.priority.retryCount}x)` : ''}
+              {a.priority?.releaseStatus ? ` · release ${a.priority.releaseStatus}` : ''}
+            </InfoRow>
             <InfoRow label="Kecepatan">{fmtKmh(a.speedKmh)}</InfoRow>
             {a.simStatus && <InfoRow label="Status simulasi Android">{a.simStatus}</InfoRow>}
             <InfoRow label="Status ESP32">
