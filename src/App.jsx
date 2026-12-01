@@ -38,6 +38,7 @@ import {
   subscribeToBackendStatus,
   subscribeToCommands,
   subscribeToResponses,
+  subscribeToWebcamAnalysis,
   buildConnectedLogList,
 } from './lib/liveData';
 
@@ -157,6 +158,7 @@ export default function App() {
   const [liveBackendStatus, setLiveBackendStatus] = useState(null);
   const [liveCommands, setLiveCommands] = useState([]);
   const [liveResponses, setLiveResponses] = useState([]);
+  const [liveWebcamAnalysis, setLiveWebcamAnalysis] = useState(null);
 
   // Hitung mundur lokal dan umur data
   const [localCountdown, setLocalCountdown] = useState(null);
@@ -285,12 +287,17 @@ export default function App() {
       setLiveResponses(resps);
     });
 
+    const unsubWebcam = subscribeToWebcamAnalysis((data) => {
+      setLiveWebcamAnalysis(data);
+    });
+
     return () => {
       unsubConn();
       unsubEsp32();
       unsubBackend();
       unsubCmds();
       unsubRes();
+      unsubWebcam();
     };
   }, []);
 
@@ -970,7 +977,13 @@ export default function App() {
                   liveEsp32Status={liveEsp32Status}
                   localCountdown={localCountdown}
                 />
-                {mode === 'terhubung' && <LiveAmbulancePanel sessions={ambulanceSessions} />}
+                {mode === 'terhubung' && (
+                  <LiveAmbulancePanel
+                    sessions={ambulanceSessions}
+                    liveEsp32Status={liveEsp32Status}
+                    webcamAnalysis={liveWebcamAnalysis}
+                  />
+                )}
                 <LampPanel
                   fsmState={fsmState}
                   mode={mode}
@@ -980,6 +993,8 @@ export default function App() {
                   activeStep={pipelineStep}
                   isPriorityActive={mode === 'simulasi' && activeAmbulances.length > 0 && !!prioritizedAmbulanceId}
                   mode={mode}
+                  liveEsp32Status={liveEsp32Status}
+                  liveAmbulances={liveSessions}
                 />
               </div>
             </div>

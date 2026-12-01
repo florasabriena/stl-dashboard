@@ -426,23 +426,28 @@ export const AMBULANCE_CONTRACT = {
     slot: ['ambulance_slot', 'ambulance_no', 'ambulance_id', 'slot'],
     label: ['ambulance_name', 'label', 'name'],
     patientType: ['patient_type', 'patientType', 'patient', 'jenis_pasien'],
-    direction: ['direction', 'arah', 'approach'],
-    targetLamp: ['target_lamp', 'target_tl', 'lamp', 'target'],
-    targetGroup: ['target_group', 'group', 'controller_group'],
+    direction: ['approach_direction', 'approachDirection', 'direction', 'arah', 'approach'],
+    targetLamp: ['target_traffic_light', 'targetTrafficLight', 'target_lamp', 'target_tl', 'lamp', 'target'],
+    targetGroup: ['priority_group', 'controller_group', 'display_group', 'target_group', 'group'],
     simStatus: ['simulation_status', 'sim_status', 'status'],
     sessionStatus: ['session_status', 'status', 'state'],
     lat: ['lat', 'latitude'],
     lng: ['lng', 'lon', 'longitude'],
-    distanceTraveled: ['distance_traveled_m', 'distance_traveled', 'traveled_m'],
+    distanceTraveled: ['distance_travelled_m', 'distance_traveled_m', 'distance_traveled', 'traveled_m'],
     distanceRemaining: ['distance_remaining_m', 'distance_to_intersection_m', 'distance_remaining', 'remaining_m'],
     speedKmh: ['speed_kmh', 'speed', 'speed_kph'],
     updatedAt: ['updated_at', 'timestamp', 'ts', 'last_update'],
   },
   /**
-   * Node yang BELUM disepakati. Selama enabled=false, dasbor tidak memasang
-   * listener dan tidak membaca field terkait; panel menampilkan keadaan menunggu.
+   * Node aktual pada Firebase RTDB (checkpoints per sesi & analisis kepadatan webcam/CCTV).
    */
-  checkpoints: { enabled: false, path: null }, // contoh: (uid) => `ambulance/checkpoints/${uid}`
-  queue: { enabled: false, path: null },       // hasil analisis kendaraan aktual
+  checkpoints: {
+    enabled: true,
+    path: (uid) => `ambulance/sessions/${uid}/checkpoints`,
+  },
+  queue: {
+    enabled: true,
+    path: 'webcam_analysis/latest',
+  },
   arbitration: { enabled: false, path: null }, // ambulans terpilih, urutan, alasan
 };

@@ -33,17 +33,22 @@ const fmtM = (v) => (v == null ? '-' : `${v.toFixed(1)} m`);
 const fmtKmh = (v) => (v == null ? '-' : `${v.toFixed(0)} km/jam`);
 const fmtTime = (ms) => (ms ? formatToWIB(new Date(ms).toISOString()) : '-');
 
-function AmbulanceCard({ a }) {
+function AmbulanceCard({ a, liveEsp32Status = null }) {
   const dim = !a.hasSession || a.accountDisabled;
   const showLive = a.hasSession && a.sessionStatus === 'active' && a.freshness === 'live';
+  const espPriorityConfirmed = !!(
+    liveEsp32Status?.priority_active &&
+    a.targetGroup &&
+    liveEsp32Status?.priority_group === a.targetGroup &&
+    (liveEsp32Status?.priority_hold || liveEsp32Status?.condition === 'HIJAU')
+  );
   return (
     <div className={`rounded-2xl border border-border-line p-4 ${dim ? 'bg-surface-2/60' : 'bg-surface'}`}>
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-              showLive ? 'bg-accent-tint text-accent' : 'bg-surface-2 text-text-muted'
-            }`}
+            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${showLive ? 'bg-accent-tint text-accent' : 'bg-surface-2 text-text-muted'
+              }`}
           >
             <Icon name="ambulance" size={19} />
           </span>
@@ -69,6 +74,13 @@ function AmbulanceCard({ a }) {
           <div className="flex flex-wrap gap-1.5 mb-2">
             <PatientChip type={a.patientType} />
             <FreshnessChip a={a} />
+            {a.sessionStatus === 'active' && (
+              espPriorityConfirmed ? (
+                <Chip tone="green" icon="check">Prioritas ESP32 Aktif (Grup {a.targetGroup})</Chip>
+              ) : (
+                <Chip tone="amber" icon="clock">Menunggu Prioritas ESP32</Chip>
+              )
+            )}
             {a.duplicates > 0 && (
               <Chip tone="amber" icon="alert">{a.duplicates + 1} sesi pada identitas ini</Chip>
             )}
@@ -83,6 +95,13 @@ function AmbulanceCard({ a }) {
             <InfoRow label="Jarak ditempuh">{fmtM(a.distanceTraveled)}</InfoRow>
             <InfoRow label="Kecepatan">{fmtKmh(a.speedKmh)}</InfoRow>
             {a.simStatus && <InfoRow label="Status simulasi Android">{a.simStatus}</InfoRow>}
+            <InfoRow label="Status ESP32">
+              {a.sessionStatus === 'arrived'
+                ? 'Selesai (RELEASE)'
+                : espPriorityConfirmed
+                  ? `Hijau Prioritas · Grup ${a.targetGroup}`
+                  : `Menunggu konfirmasi ESP32${a.targetGroup ? ` (Grup ${a.targetGroup})` : ''}`}
+            </InfoRow>
             <InfoRow label="Data terakhir">
               {a.updatedAtMs ? `${fmtTime(a.updatedAtMs)} WIB` : 'tanpa timestamp'}
             </InfoRow>
@@ -102,9 +121,15 @@ function AmbulanceCard({ a }) {
   );
 }
 
-function PriorityAndQueue() {
+function PriorityAndQueue({ liveEsp32Status = null, webcamAnalysis = null }) {
   const arbitration = AMBULANCE_CONTRACT.arbitration.enabled;
-  const queue = AMBULANCE_CONTRACT.queue.enabled;
+  const queueEnabled = AMBULANCE_CONTRACT.queue.enabled;
+  const espPriorityActive = !!liveEsp32Status?.priority_active;
+  const espPriorityGroup = liveEsp32Status?.priority_group || '-';
+  const espPriorityHold = !!liveEsp32Status?.priority_hold;
+  const densityLabel = webcamAnalysis?.density_label || 'Rendah';
+  const avgVehicles = webcamAnalysis?.density_count_average ?? webcamAnalysis?.total_vehicles ?? 0;
+
   return (
     <div className="rounded-3xl border border-border-line bg-surface p-5">
       <CardHeader
@@ -113,16 +138,23 @@ function PriorityAndQueue() {
         right={<Chip tone="neutral" icon="lock">Baca saja</Chip>}
       />
       <div className="flex flex-col gap-3">
-        {!arbitration && (
+        {espPriorityActive ? (
+          <Notice tone="green" icon="check">
+            ESP32 sedang menjalankan <strong>PRIORITAS Grup {espPriorityGroup}</strong>
+            {espPriorityHold ? ' (HIJAU PRIORITAS / GREEN HOLD aktif).' : ' (transisi menuju hijau prioritas).'}
+          </Notice>
+        ) : !arbitration && (
           <Notice tone="blue" icon="info">
-            Ambulans prioritas, urutan, dan alasan pemilihan belum tersedia. Node hasil arbitrase backend
-            belum disepakati, jadi dasbor tidak menebaknya dari jarak atau jenis pasien.
+            ESP32 berada pada siklus normal. Saat ambulans bergerak dan masuk jarak trigger, Python Backend akan mengirim perintah PRIORITY ke ESP32.
           </Notice>
         )}
-        {!queue && (
+        {queueEnabled && webcamAnalysis ? (
+          <Notice tone={densityLabel === 'Tinggi' ? 'red' : densityLabel === 'Sedang' ? 'amber' : 'green'} icon="info">
+            Kepadatan aktual ({webcamAnalysis.source_name || 'Webcam/CCTV'}): <strong>{densityLabel}</strong> ({avgVehicles} kend. rata-rata · status: {webcamAnalysis.status}).
+          </Notice>
+        ) : (
           <Notice tone="blue" icon="info">
-            Kepadatan antrean aktual belum tersedia. Mode Terhubung tidak memakai hitungan kendaraan
-            lokal dari canvas. Kategori akan muncul setelah hasil analisis kendaraan disepakati.
+            Menunggu data analisis kepadatan kendaraan dari Firebase (/webcam_analysis/latest).
           </Notice>
         )}
         <div>
@@ -145,7 +177,11 @@ function PriorityAndQueue() {
 /**
  * Panel pemantauan tiga ambulans dari Firebase (Mode Terhubung). Baca saja.
  */
-export default function LiveAmbulancePanel({ sessions }) {
+export default function LiveAmbulancePanel({
+  sessions,
+  liveEsp32Status = null,
+  webcamAnalysis = null,
+}) {
   const { status, errorCode, slots, unidentified, lastUpdateMs } = sessions;
   const activeCount = slots.filter((s) => s.hasSession && s.sessionStatus === 'active').length;
 
@@ -187,7 +223,7 @@ export default function LiveAmbulancePanel({ sessions }) {
 
         <div className="flex flex-col gap-3">
           {slots.map((a) => (
-            <AmbulanceCard key={a.slot} a={a} />
+            <AmbulanceCard key={a.slot} a={a} liveEsp32Status={liveEsp32Status} />
           ))}
         </div>
 
@@ -200,7 +236,7 @@ export default function LiveAmbulancePanel({ sessions }) {
           </div>
         )}
       </div>
-      <PriorityAndQueue />
+      <PriorityAndQueue liveEsp32Status={liveEsp32Status} webcamAnalysis={webcamAnalysis} />
     </>
   );
 }

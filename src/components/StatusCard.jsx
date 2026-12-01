@@ -30,7 +30,7 @@ export default function StatusCard({
     displayPhase = liveEsp32Status?.phase || 'UNKNOWN';
     displayCondition = liveEsp32Status?.condition || 'UNKNOWN';
     displayRemaining = localCountdown; // null bila kosong
-    isPriorityActive = false; // PRD: Tidak ada prioritas ambulans di mode terhubung
+    isPriorityActive = !!liveEsp32Status?.priority_active;
     cycleElapsed = 0;
   } else {
     // Sumber data: Mesin simulasi lokal (FSM)
@@ -70,10 +70,17 @@ export default function StatusCard({
           Status Pengendali Lampu
         </h3>
         {isConnectedMode ? (
-          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-surface-2 text-success border border-success/30 tracking-wide flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-            TERHUBUNG ESP32
-          </span>
+          isPriorityActive ? (
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-error text-white tracking-wide animate-pulse">
+              PRIORITAS ESP32 · GRUP {liveEsp32Status?.priority_group || '-'}
+              {liveEsp32Status?.priority_hold ? ' (HOLD)' : ''}
+            </span>
+          ) : (
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-surface-2 text-success border border-success/30 tracking-wide flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
+              TERHUBUNG ESP32
+            </span>
+          )
         ) : isPriorityActive ? (
           <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-error text-white tracking-wide animate-pulse">
             PRIORITAS AMBULANS (simulasi)
@@ -93,9 +100,8 @@ export default function StatusCard({
             Fase Aktif
           </div>
           <div
-            className={`text-base font-bold truncate ${
-              displayPhase === 'UNKNOWN' ? 'text-text-muted italic' : 'text-text-main'
-            }`}
+            className={`text-base font-bold truncate ${displayPhase === 'UNKNOWN' ? 'text-text-muted italic' : 'text-text-main'
+              }`}
             title={displayPhase}
           >
             {displayPhase}
@@ -120,8 +126,8 @@ export default function StatusCard({
             {isConnectedMode
               ? 'Status firmware ESP32'
               : isPriorityActive
-              ? 'Tahanan prioritas aktif'
-              : 'Siklus otomatis 66 s'}
+                ? 'Tahanan prioritas aktif'
+                : 'Siklus otomatis 66 s'}
           </div>
         </div>
       </div>
@@ -161,13 +167,12 @@ export default function StatusCard({
           </div>
           <div className="w-full bg-surface-2 rounded-full h-3 overflow-hidden flex p-0.5 border border-border-line">
             <div
-              className={`h-full transition-all duration-300 rounded-full ${
-                cycleElapsed < 22
-                  ? 'bg-accent'
-                  : cycleElapsed < 44
+              className={`h-full transition-all duration-300 rounded-full ${cycleElapsed < 22
+                ? 'bg-accent'
+                : cycleElapsed < 44
                   ? 'bg-success'
                   : 'bg-purple-500'
-              }`}
+                }`}
               style={{ width: `${cyclePercent}%` }}
             />
           </div>

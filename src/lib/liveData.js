@@ -55,6 +55,26 @@ export function formatToWIB(isoString) {
 }
 
 /**
+ * Memformat epoch millisecond (angka) menjadi waktu lokal WIB (Asia/Jakarta, UTC+7)
+ */
+export function formatEpochToWIB(epochMs) {
+  if (epochMs == null || isNaN(Number(epochMs))) return '--:--:--';
+  try {
+    const d = new Date(Number(epochMs));
+    if (isNaN(d.getTime())) return '--:--:--';
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(d);
+  } catch {
+    return '--:--:--';
+  }
+}
+
+/**
  * Memformat format tanggal lengkap WIB (Asia/Jakarta)
  */
 export function formatFullWIB(isoString) {
@@ -107,6 +127,9 @@ export function subscribeToEsp32Status(callback) {
         data.remaining_seconds != null && !isNaN(Number(data.remaining_seconds))
           ? Number(data.remaining_seconds)
           : null,
+      priority_active: !!data.priority_active,
+      priority_group: data.priority_group ? String(data.priority_group).trim() : '-',
+      priority_hold: !!data.priority_hold,
       updated_at: data.updated_at ? String(data.updated_at) : null,
       receivedAt: Date.now(), // Jam browser saat data diterima untuk hitung mundur lokal
     };
@@ -272,4 +295,284 @@ export function buildConnectedLogList(commands = [], responses = []) {
 
   // Urutkan berdasarkan waktu (terbaru di atas)
   return logEntries.sort((a, b) => b.timestamp - a.timestamp);
+}
+
+/**
+ * Pemetaan kepala lampu TL1..TL6 ke arah kedatangan, lajur kanvas, dan grup ESP32
+ * Sesuai dengan /map_config di Firebase dan firmware ESP32.
+ */
+const TL_METADATA = {
+  TL1: { direction: 'Selatan', laneId: 'S1', group: 'A' },
+  TL2: { direction: 'Utara', laneId: 'N1', group: 'A' },
+  TL3: { direction: 'Timur', laneId: 'E1', group: 'C' },
+  TL4: { direction: 'Barat', laneId: 'W1', group: 'C' },
+  TL5: { direction: 'Utara', laneId: 'N2', group: 'B' },
+  TL6: { direction: 'Selatan', laneId: 'S2', group: 'B' },
+};
+
+const APPROACH_TO_DIRECTION = {
+  utara: 'Utara',
+  north: 'Utara',
+  n: 'Utara',
+  selatan: 'Selatan',
+  south: 'Selatan',
+  s: 'Selatan',
+  timur: 'Timur',
+  east: 'Timur',
+  e: 'Timur',
+  barat: 'Barat',
+  west: 'Barat',
+  w: 'Barat',
+};
+
+export function normalizeApproachDirection(rawDir) {
+  if (!rawDir) return null;
+  const key = String(rawDir).trim().toLowerCase();
+  return APPROACH_TO_DIRECTION[key] || null;
+}
+
+/**
+ * Menentukan arah kedatangan, targetTrafficLight, targetGroup, dan laneId
+ * dari data sesi /ambulance/sessions/{uid} dan /map_config.
+ */
+export function resolveSessionRoute(session = {}, mapConfig = null) {
+  const sim = session.simulation || {};
+  const live = session.live || {};
+
+  const rawTL = String(
+    live.target_traffic_light || sim.target_traffic_light || ''
+  )
+    .trim()
+    .toUpperCase();
+  const tlMeta = TL_METADATA[rawTL] || null;
+  const mapTlMeta = mapConfig?.traffic_lights?.[rawTL] || null;
+
+  // 1. Prioritaskan approach_direction dari simulation/live, lalu map_config, lalu TL_METADATA
+  let direction =
+    normalizeApproachDirection(sim.approach_direction) ||
+    normalizeApproachDirection(live.approach_direction) ||
+    normalizeApproachDirection(mapTlMeta?.approach) ||
+    tlMeta?.direction ||
+    null;
+
+  // 2. Tentukan grup target (A, B, C)
+  const rawGroup = String(
+    sim.priority_group ||
+      sim.controller_group ||
+      mapTlMeta?.group ||
+      tlMeta?.group ||
+      ''
+  )
+    .trim()
+    .toUpperCase();
+  const targetGroup = ['A', 'B', 'C'].includes(rawGroup) ? rawGroup : '-';
+
+  // 3. Tentukan lajur kanvas (N1/N2/S1/S2/E1/W1)
+  let laneId = tlMeta?.laneId || null;
+  if (!laneId && direction) {
+    if (direction === 'Utara') laneId = targetGroup === 'B' ? 'N2' : 'N1';
+    else if (direction === 'Selatan') laneId = targetGroup === 'B' ? 'S2' : 'S1';
+    else if (direction === 'Timur') laneId = 'E1';
+    else if (direction === 'Barat') laneId = 'W1';
+  }
+
+  return {
+    targetTrafficLight: rawTL || '-',
+    targetGroup,
+    direction,
+    laneId,
+  };
+}
+
+/**
+ * Berlangganan konfigurasi peta & traffic light (/map_config)
+ */
+export function subscribeToMapConfig(callback) {
+  const mapRef = ref(db, 'map_config');
+  return onValue(
+    mapRef,
+    (snapshot) => {
+      callback(snapshot.val() || null);
+    },
+    (error) => {
+      console.warn('Gagal membaca /map_config:', error?.message);
+      callback(null);
+    }
+  );
+}
+
+/**
+ * Berlangganan hasil analisis kepadatan kendaraan dari webcam/CCTV (/webcam_analysis/latest)
+ */
+export function subscribeToWebcamAnalysis(callback) {
+  const webcamRef = ref(db, 'webcam_analysis/latest');
+  return onValue(
+    webcamRef,
+    (snapshot) => {
+      const data = snapshot.val();
+      if (!data) {
+        callback(null);
+        return;
+      }
+      callback({
+        online: !!data.online,
+        status: data.status ? escapeText(data.status) : 'stopped',
+        source_name: data.source_name ? escapeText(data.source_name) : '-',
+        total_vehicles:
+          data.total_vehicles != null ? Number(data.total_vehicles) : 0,
+        density_count_average:
+          data.density_count_average != null
+            ? Number(data.density_count_average)
+            : Number(data.total_vehicles || 0),
+        density_label: data.density_label
+          ? escapeText(data.density_label)
+          : 'Rendah',
+        updated_at: data.updated_at ? String(data.updated_at) : null,
+      });
+    },
+    (error) => {
+      console.warn('Gagal membaca /webcam_analysis/latest:', error?.message);
+      callback(null);
+    }
+  );
+}
+
+/**
+ * Berlangganan sesi ambulans langsung dari Android (/ambulance/sessions)
+ * Hanya-baca.
+ */
+export function subscribeToAmbulanceSessions(callback, onError = null) {
+  const sessionsRef = ref(db, 'ambulance/sessions');
+  return onValue(
+    sessionsRef,
+    (snapshot) => {
+      const data = snapshot.val();
+      if (!data || typeof data !== 'object') {
+        callback([]);
+        return;
+      }
+
+      const list = Object.entries(data).map(([uid, session]) => {
+        const sim = session?.simulation || {};
+        const live = session?.live || {};
+        const rawCheckpoints = session?.checkpoints || {};
+
+        const ambulanceName = sim.ambulance_name
+          ? escapeText(sim.ambulance_name)
+          : sim.ambulance_id
+            ? escapeText(sim.ambulance_id)
+            : `Ambulans (${uid.slice(0, 6)})`;
+
+        const patientRaw = String(sim.patient_type || 'darurat')
+          .trim()
+          .toLowerCase();
+        const patientType =
+          patientRaw === 'non-darurat' || patientRaw === 'non_darurat'
+            ? 'non-darurat'
+            : 'darurat';
+
+        const distanceRemainingM =
+          live.distance_remaining_m != null &&
+          !isNaN(Number(live.distance_remaining_m))
+            ? Number(live.distance_remaining_m)
+            : 0;
+
+        // Perhatikan: Firebase memakai ejaan `distance_travelled_m` (double l)
+        const rawTravelled =
+          live.distance_travelled_m ?? live.distance_traveled_m ?? null;
+        const distanceTravelledM =
+          rawTravelled != null && !isNaN(Number(rawTravelled))
+            ? Number(rawTravelled)
+            : null;
+
+        const speedKmh =
+          live.speed_kmh != null && !isNaN(Number(live.speed_kmh))
+            ? Number(live.speed_kmh)
+            : 0;
+
+        const checkpoints = Object.entries(rawCheckpoints)
+          .map(([cpKey, cp]) => ({
+            id: `${uid}-${cpKey}`,
+            index: Number(cp.index || 0),
+            ambulanceLabel: ambulanceName,
+            direction:
+              normalizeApproachDirection(cp.approach_direction) ||
+              escapeText(cp.approach_direction || '-'),
+            patientType:
+              String(cp.patient_type || patientType).toLowerCase() ===
+              'non-darurat'
+                ? 'non-darurat'
+                : 'darurat',
+            segmentLabel: `${cp.distance_start_m ?? 0}–${cp.distance_end_m ?? 0} m`,
+            distanceFromStopLine:
+              sim.initial_distance_m != null
+                ? Math.max(
+                    0,
+                    Number(
+                      (
+                        Number(sim.initial_distance_m) -
+                        Number(cp.distance_end_m || 0)
+                      ).toFixed(1)
+                    )
+                  )
+                : '-',
+            deltaSeconds: Number(cp.delta_seconds ?? 0),
+            cumulativeSeconds: Number(cp.cumulative_seconds ?? 0),
+            speedKmh: Number(cp.speed_kmh ?? 40),
+            recordedAt: cp.recorded_at || 0,
+          }))
+          .sort((a, b) => b.index - a.index);
+
+        return {
+          uid: escapeText(uid),
+          ambulanceId: escapeText(
+            live.ambulance_id || sim.ambulance_id || uid
+          ),
+          ambulanceName,
+          patientType,
+          priorityLevel: patientType === 'darurat' ? 1 : 2,
+          simulationStatus: String(sim.status || '').trim().toLowerCase(),
+          liveStatus: String(live.status || '').trim().toUpperCase(),
+          initialDistanceM:
+            sim.initial_distance_m != null
+              ? Number(sim.initial_distance_m)
+              : 150,
+          distanceRemainingM,
+          distanceTravelledM,
+          speedKmh,
+          targetSpeedKmh: Number(
+            live.target_speed_kmh || sim.target_speed_kmh || 40
+          ),
+          latitude:
+            live.latitude != null && !isNaN(Number(live.latitude))
+              ? Number(live.latitude)
+              : null,
+          longitude:
+            live.longitude != null && !isNaN(Number(live.longitude))
+              ? Number(live.longitude)
+              : null,
+          updatedAtMs: live.updated_at || sim.finished_at || sim.started_at || null,
+          updatedAtWIB: formatEpochToWIB(
+            live.updated_at || sim.finished_at || sim.started_at
+          ),
+          priorityRequestStatus: sim.priority_request_status
+            ? escapeText(sim.priority_request_status)
+            : null,
+          priorityGroup: sim.priority_group
+            ? escapeText(sim.priority_group)
+            : null,
+          checkpoints,
+          simulation: sim,
+          live,
+        };
+      });
+
+      callback(list);
+    },
+    (error) => {
+      console.warn('Gagal membaca /ambulance/sessions:', error?.message);
+      if (onError) onError(error);
+      callback([]);
+    }
+  );
 }

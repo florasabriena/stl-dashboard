@@ -423,32 +423,28 @@ export default function IntersectionSim({
     const stopDistance = 14;
 
     // 1. Cek batas garis henti lampu merah / kuning
+    // Untuk ambulans simulasi: wajib menunggu sampai lampu benar-benar HIJAU (prioritas aktif)
+    const isBlockedSignal = (col) => (isAmb ? col !== 'G' : col === 'R' || col === 'Y' || col === 'RY');
     let isStopSignaled = false;
 
     if (v.laneId === 'N1') {
       // TL2 (Grup TLA) - Utara lurus
-      const col = lampColors.TL2;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.y < 230 && v.y >= 230 - stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL2) && v.y < 230 && v.y >= 230 - stopDistance;
     } else if (v.laneId === 'N2') {
       // TL6 (Grup TLB) - Utara belok kanan
-      const col = lampColors.TL6;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.y < 230 && v.y >= 230 - stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL6) && v.y < 230 && v.y >= 230 - stopDistance;
     } else if (v.laneId === 'S1') {
       // TL1 (Grup TLA) - Selatan lurus
-      const col = lampColors.TL1;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.y > 470 && v.y <= 470 + stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL1) && v.y > 470 && v.y <= 470 + stopDistance;
     } else if (v.laneId === 'S2') {
       // TL5 (Grup TLB) - Selatan belok kanan
-      const col = lampColors.TL5;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.y > 470 && v.y <= 470 + stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL5) && v.y > 470 && v.y <= 470 + stopDistance;
     } else if (v.laneId === 'E1') {
       // TL3 (Grup TLC) - Timur
-      const col = lampColors.TL3;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.x > 470 && v.x <= 470 + stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL3) && v.x > 470 && v.x <= 470 + stopDistance;
     } else if (v.laneId === 'W1') {
       // TL4 (Grup TLC) - Barat
-      const col = lampColors.TL4;
-      isStopSignaled = (col === 'R' || col === 'Y' || col === 'RY') && v.x < 230 && v.x >= 230 - stopDistance;
+      isStopSignaled = isBlockedSignal(lampColors.TL4) && v.x < 230 && v.x >= 230 - stopDistance;
     }
 
     if (isStopSignaled && !v.inIntersection) {
@@ -668,14 +664,64 @@ export default function IntersectionSim({
   };
 
   // Posisi ambulans aktual: dihitung dari jarak tersisa yang dikirim Android.
-  // Tidak ada posisi GPS buatan; data lama digambar redup dan tidak bergerak.
-  const livePositionFor = (direction, meters) => {
+  // Mendukung lajur belok kanan TL5 (Utara N2) dan TL6 (Selatan S2) serta fase melintasi persimpangan.
+  const livePositionFor = (direction, meters, targetLamp = null, crossingPx = 0) => {
+    if (crossingPx > 0) {
+      const TURN_RADIUS = 42;
+      const ARC_LEN = (Math.PI / 2) * TURN_RADIUS;
+
+      if (targetLamp === 'TL5' && direction === 'Utara') {
+        if (crossingPx <= 38) {
+          return { x: 268, y: 230 + crossingPx, angle: Math.PI / 2 };
+        }
+        const arcPx = crossingPx - 38;
+        if (arcPx <= ARC_LEN) {
+          const theta = arcPx / TURN_RADIUS;
+          return {
+            x: 226 + TURN_RADIUS * Math.cos(theta),
+            y: 268 + TURN_RADIUS * Math.sin(theta),
+            angle: Math.PI / 2 + theta,
+          };
+        }
+        return { x: 226 - (arcPx - ARC_LEN), y: 310, angle: Math.PI };
+      }
+
+      if (targetLamp === 'TL6' && direction === 'Selatan') {
+        if (crossingPx <= 38) {
+          return { x: 432, y: 470 - crossingPx, angle: -Math.PI / 2 };
+        }
+        const arcPx = crossingPx - 38;
+        if (arcPx <= ARC_LEN) {
+          const theta = arcPx / TURN_RADIUS;
+          return {
+            x: 474 - TURN_RADIUS * Math.cos(theta),
+            y: 432 - TURN_RADIUS * Math.sin(theta),
+            angle: -Math.PI / 2 + theta,
+          };
+        }
+        return { x: 474 + (arcPx - ARC_LEN), y: 390, angle: 0 };
+      }
+
+      switch (direction) {
+        case 'Utara':
+          return { x: 310, y: 230 + crossingPx, angle: Math.PI / 2 };
+        case 'Selatan':
+          return { x: 390, y: 470 - crossingPx, angle: -Math.PI / 2 };
+        case 'Timur':
+          return { x: 455 - crossingPx, y: 310, angle: Math.PI };
+        case 'Barat':
+          return { x: 245 + crossingPx, y: 390, angle: 0 };
+        default:
+          return null;
+      }
+    }
+
     const off = meters * PIXELS_PER_METER;
     switch (direction) {
       case 'Utara':
-        return { x: 310, y: 230 - off, angle: Math.PI / 2 };
+        return { x: targetLamp === 'TL5' ? 268 : 310, y: 230 - off, angle: Math.PI / 2 };
       case 'Selatan':
-        return { x: 390, y: 470 + off, angle: -Math.PI / 2 };
+        return { x: targetLamp === 'TL6' ? 432 : 390, y: 470 + off, angle: -Math.PI / 2 };
       case 'Timur':
         return { x: 455 + off, y: 310, angle: Math.PI };
       case 'Barat':
@@ -687,27 +733,82 @@ export default function IntersectionSim({
 
   const drawLiveAmbulances = (ctx) => {
     const list = propsRef.current.liveAmbulances || [];
+    const esp = propsRef.current.liveEsp32Status || null;
     const nowMs = performance.now();
     const seen = new Set();
+
     for (const a of list) {
       if (!a.direction || a.distanceRemaining == null) continue;
       if (a.sessionStatus !== 'active' && a.sessionStatus !== 'arrived') continue;
       seen.add(a.uid);
+
       const isLive = a.freshness === 'live';
-      const st = liveRenderRef.current[a.uid] || { dist: a.distanceRemaining, lastMs: nowMs };
-      const dtS = Math.min((nowMs - st.lastMs) / 1000, 0.1);
-      st.lastMs = nowMs;
-      // Data segar: geser halus menuju nilai terbaru. Data lama: berhenti.
-      if (isLive) {
-        const k = 1 - Math.exp(-dtS * 6);
-        st.dist += (a.distanceRemaining - st.dist) * k;
-      } else {
+      const espPriorityConfirmed = !!(
+        esp?.priority_active &&
+        a.targetGroup &&
+        esp?.priority_group === a.targetGroup &&
+        (esp?.priority_hold || esp?.condition === 'HIJAU')
+      );
+      const waitingForEsp32 = a.sessionStatus === 'active' && !espPriorityConfirmed;
+
+      const existing = liveRenderRef.current[a.uid];
+      const st = existing || {
+        dist: a.distanceRemaining,
+        crossingPx: 0,
+        exited: a.sessionStatus === 'arrived' && a.freshness === 'expired',
+        lastMs: nowMs,
+      };
+
+      // Reset jika sesi baru aktif lagi
+      if (a.sessionStatus === 'active' && a.distanceRemaining > 5 && st.exited) {
+        st.exited = false;
+        st.crossingPx = 0;
         st.dist = a.distanceRemaining;
       }
+
+      const dtS = Math.min((nowMs - st.lastMs) / 1000, 0.1);
+      st.lastMs = nowMs;
+
+      if (st.exited) {
+        liveRenderRef.current[a.uid] = st;
+        continue;
+      }
+
+      if (a.sessionStatus === 'active') {
+        if (isLive && !waitingForEsp32) {
+          const k = 1 - Math.exp(-dtS * 6);
+          st.dist += (a.distanceRemaining - st.dist) * k;
+          if (a.distanceRemaining <= 0.5) {
+            st.crossingPx += SIMULATION_PARAMS.ambulanceSpeed * 2 * dtS;
+          }
+        } else if (!isLive) {
+          st.dist = a.distanceRemaining;
+        }
+      } else if (a.sessionStatus === 'arrived') {
+        // Setelah ARRIVED, lanjutkan melintasi persimpangan sesuai arah sampai keluar kanvas
+        if (st.dist > 0.5) {
+          const k = 1 - Math.exp(-dtS * 8);
+          st.dist += (0 - st.dist) * k;
+        } else {
+          st.dist = 0;
+          st.crossingPx += SIMULATION_PARAMS.ambulanceSpeed * 2.2 * dtS;
+        }
+      }
+
+      const pos = livePositionFor(a.direction, st.dist, a.targetLamp, st.crossingPx);
+      if (!pos) {
+        liveRenderRef.current[a.uid] = st;
+        continue;
+      }
+
+      if (pos.x < -60 || pos.x > 760 || pos.y < -60 || pos.y > 760) {
+        st.exited = true;
+        liveRenderRef.current[a.uid] = st;
+        continue;
+      }
+
       liveRenderRef.current[a.uid] = st;
 
-      const pos = livePositionFor(a.direction, st.dist);
-      if (!pos) continue;
       drawAmbulance(ctx, {
         requestId: a.uid,
         label: a.label,
@@ -717,11 +818,15 @@ export default function IntersectionSim({
         angle: pos.angle,
         length: 40,
         width: 20,
-        flashTimer: isLive ? performance.now() / 140 : 0,
-        passed: a.sessionStatus === 'arrived',
+        flashTimer: !waitingForEsp32 && (isLive || st.crossingPx > 0) ? performance.now() / 140 : 0,
+        passed: a.sessionStatus === 'arrived' || st.crossingPx > 0,
         distanceToStopLine: Math.max(0, st.dist),
-        stale: !isLive,
-        staleLabel: a.freshness === 'expired' ? 'kedaluwarsa' : 'data lama',
+        stale: waitingForEsp32 || (!isLive && a.sessionStatus === 'active'),
+        staleLabel: waitingForEsp32
+          ? 'tunggu ESP32'
+          : a.freshness === 'expired'
+            ? 'kedaluwarsa'
+            : 'data lama',
       });
     }
     for (const uid of Object.keys(liveRenderRef.current)) {
@@ -1086,13 +1191,12 @@ export default function IntersectionSim({
           {mode === 'simulasi' && (
             <>
               <span
-                className={`px-2.5 py-1 rounded-full border font-semibold ${
-                  queueDensityInfo.id === 'rendah'
-                    ? 'bg-success/10 text-success border-success/40'
-                    : queueDensityInfo.id === 'sedang'
-                      ? 'bg-warning/10 text-warning border-warning/40'
-                      : 'bg-error/10 text-error border-error/40'
-                }`}
+                className={`px-2.5 py-1 rounded-full border font-semibold ${queueDensityInfo.id === 'rendah'
+                  ? 'bg-success/10 text-success border-success/40'
+                  : queueDensityInfo.id === 'sedang'
+                    ? 'bg-warning/10 text-warning border-warning/40'
+                    : 'bg-error/10 text-error border-error/40'
+                  }`}
               >
                 Antrean: {queueDensityInfo.label.toUpperCase()} ({queueCount} kend.)
               </span>

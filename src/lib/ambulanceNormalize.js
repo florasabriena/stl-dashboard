@@ -59,6 +59,15 @@ const DIRECTION_ALIASES = {
   barat: 'Barat', west: 'Barat', w: 'Barat',
 };
 
+const TL_FALLBACK = {
+  TL1: { direction: 'Selatan', group: 'A' },
+  TL2: { direction: 'Utara', group: 'A' },
+  TL3: { direction: 'Timur', group: 'C' },
+  TL4: { direction: 'Barat', group: 'C' },
+  TL5: { direction: 'Utara', group: 'B' },
+  TL6: { direction: 'Selatan', group: 'B' },
+};
+
 export function normalizeDirection(v) {
   const s = cleanText(v).toLowerCase();
   return DIRECTION_ALIASES[s] || null;
@@ -112,16 +121,27 @@ export function normalizeSession(uid, raw, accountsByUid = {}) {
     pick(live, f.sessionStatus) ?? pick(merged, f.sessionStatus)
   );
 
+  const rawTargetLamp = cleanText(pick(merged, f.targetLamp)).toUpperCase();
+  const tlMeta = TL_FALLBACK[rawTargetLamp] || null;
+  const resolvedDirection =
+    normalizeDirection(pick(merged, f.direction)) || tlMeta?.direction || null;
+  const rawGroup = cleanText(pick(merged, f.targetGroup)).toUpperCase();
+  const resolvedGroup =
+    (['A', 'B', 'C'].includes(rawGroup) ? rawGroup : null) ||
+    tlMeta?.group ||
+    null;
+
   return {
     uid,
     slot,
     label: identity ? identity.label : cleanText(pick(merged, f.label)) || `UID ${cleanText(uid, 6)}`,
     patientType: normalizePatientType(pick(merged, f.patientType)),
-    direction: normalizeDirection(pick(merged, f.direction)),
-    targetLamp: cleanText(pick(merged, f.targetLamp)) || null,
-    targetGroup: cleanText(pick(merged, f.targetGroup)) || null,
+    direction: resolvedDirection,
+    targetLamp: rawTargetLamp || null,
+    targetGroup: resolvedGroup,
     simStatus: cleanText(pick(merged, f.simStatus)) || null,
     sessionStatus,
+    priorityRequestStatus: cleanText(sim?.priority_request_status) || null,
     lat: toNumber(pick(merged, f.lat)),
     lng: toNumber(pick(merged, f.lng)),
     distanceTraveled: toNumber(pick(merged, f.distanceTraveled)),
@@ -148,25 +168,36 @@ export function freshnessOf(ageSeconds, updatedAtMs, now) {
 
 export function normalizeCheckpoint(uid, key, raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const distance = toNumber(pick(raw, ['distance_m', 'distance', 'meter', 'checkpoint_m']));
+  const distance = toNumber(
+    pick(raw, ['distance_end_m', 'distance_m', 'distance', 'meter', 'checkpoint_m'])
+  );
   if (distance === null) return null;
-  const interval = toNumber(pick(raw, ['interval_s', 'interval', 'segment_seconds', 'dt']));
-  const cumulative = toNumber(pick(raw, ['cumulative_s', 'cumulative', 'elapsed_s', 'total_s']));
+  const startM = toNumber(pick(raw, ['distance_start_m']));
+  const interval = toNumber(
+    pick(raw, ['delta_seconds', 'interval_s', 'interval', 'segment_seconds', 'dt'])
+  );
+  const cumulative = toNumber(
+    pick(raw, ['cumulative_seconds', 'cumulative_s', 'cumulative', 'elapsed_s', 'total_s'])
+  );
   const stateRaw = cleanText(pick(raw, ['motion', 'state', 'status'])).toLowerCase();
   const movingFlag = pick(raw, ['moving', 'is_moving']);
+  const waitingSeconds = toNumber(pick(raw, ['waiting_seconds']));
   const waiting =
-    movingFlag === false || /(wait|stop|berhenti|tunggu|diam)/.test(stateRaw);
+    raw.includes_wait === true ||
+    (waitingSeconds !== null && waitingSeconds > 0) ||
+    movingFlag === false ||
+    /(wait|stop|berhenti|tunggu|diam)/.test(stateRaw);
   return {
     id: `${uid}:${key}`,
     uid,
     distanceM: distance,
-    segment: `${Math.max(0, distance - CHECKPOINT_STEP_METERS)}–${distance} m`,
+    segment: `${startM != null ? startM : Math.max(0, distance - CHECKPOINT_STEP_METERS)}–${distance} m`,
     intervalS: interval,
     cumulativeS: cumulative,
     speedKmh: toNumber(pick(raw, ['speed_kmh', 'speed'])),
     waiting,
     deltaIdealS: interval === null ? null : interval - IDEAL_SECONDS_PER_CHECKPOINT,
-    atMs: parseTimeMs(pick(raw, ['at', 'timestamp', 'ts', 'updated_at'])),
+    atMs: parseTimeMs(pick(raw, ['recorded_at', 'at', 'timestamp', 'ts', 'updated_at'])),
   };
 }
 
