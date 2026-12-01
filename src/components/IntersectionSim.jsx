@@ -98,32 +98,40 @@ export default function IntersectionSim({
       if (exists) continue;
 
       const dir = ambProp.direction;
+      const lamp = ambProp.targetLamp;
       let startX = 0, startY = 0, vx = 0, vy = 0, angle = 0, laneId = '';
+      let isTurningRight = false, turnState = 'none';
 
       if (dir === 'Utara') {
-        startX = 310;
+        const isRightTurn = lamp === 'TL5';
+        startX = isRightTurn ? 271 : 322;
         startY = 230 - spawnOffsetPx;
         vx = 0;
         vy = SIMULATION_PARAMS.ambulanceSpeed;
         angle = Math.PI / 2;
-        laneId = 'N1';
+        laneId = isRightTurn ? 'N2' : 'N1';
+        isTurningRight = isRightTurn;
+        turnState = isRightTurn ? 'approaching' : 'none';
       } else if (dir === 'Selatan') {
-        startX = 390;
+        const isRightTurn = lamp === 'TL6';
+        startX = isRightTurn ? 428 : 377;
         startY = 470 + spawnOffsetPx;
         vx = 0;
         vy = -SIMULATION_PARAMS.ambulanceSpeed;
         angle = -Math.PI / 2;
-        laneId = 'S1';
+        laneId = isRightTurn ? 'S2' : 'S1';
+        isTurningRight = isRightTurn;
+        turnState = isRightTurn ? 'approaching' : 'none';
       } else if (dir === 'Timur') {
         startX = 455 + spawnOffsetPx;
-        startY = 310;
+        startY = 304;
         vx = -SIMULATION_PARAMS.ambulanceSpeed;
         vy = 0;
         angle = Math.PI;
         laneId = 'E1';
       } else if (dir === 'Barat') {
         startX = 245 - spawnOffsetPx;
-        startY = 390;
+        startY = 396;
         vx = SIMULATION_PARAMS.ambulanceSpeed;
         vy = 0;
         angle = 0;
@@ -135,6 +143,7 @@ export default function IntersectionSim({
         requestId: ambProp.requestId,
         label: ambProp.label || 'AMB',
         direction: dir,
+        targetLamp: lamp || null,
         patientType: ambProp.patientType || 'darurat',
         priorityLevel: ambProp.priorityLevel || 1,
         laneId,
@@ -147,6 +156,9 @@ export default function IntersectionSim({
         width: 20,
         inIntersection: false,
         passed: false,
+        isTurningRight,
+        turnState,
+        turnProgress: 0,
         flashTimer: 0,
         distanceTraveled: 0,
         lastLoggedMeters: 0,
@@ -238,9 +250,68 @@ export default function IntersectionSim({
 
       const canAmbMove = checkCanMove(amb, lampColors, true);
       if (canAmbMove) {
-        amb.x += amb.vx * dt;
-        amb.y += amb.vy * dt;
         const stepPx = SIMULATION_PARAMS.ambulanceSpeed * dt;
+        const AMB_TURN_RADIUS = 42;
+        const AMB_TURN_RATE = SIMULATION_PARAMS.ambulanceSpeed / AMB_TURN_RADIUS;
+
+        if (amb.isTurningRight) {
+          if (amb.turnState === 'approaching') {
+            if (amb.laneId === 'N2') {
+              amb.y += stepPx;
+              if (amb.y >= 262) {
+                const excess = amb.y - 262;
+                amb.turnState = 'turning';
+                amb.turnProgress = excess / AMB_TURN_RADIUS;
+                amb.angle = Math.PI / 2 + amb.turnProgress;
+                amb.x = 229 + AMB_TURN_RADIUS * Math.cos(amb.turnProgress);
+                amb.y = 262 + AMB_TURN_RADIUS * Math.sin(amb.turnProgress);
+              }
+            } else if (amb.laneId === 'S2') {
+              amb.y -= stepPx;
+              if (amb.y <= 438) {
+                const excess = 438 - amb.y;
+                amb.turnState = 'turning';
+                amb.turnProgress = excess / AMB_TURN_RADIUS;
+                amb.angle = -Math.PI / 2 + amb.turnProgress;
+                amb.x = 470 - AMB_TURN_RADIUS * Math.cos(amb.turnProgress);
+                amb.y = 438 - AMB_TURN_RADIUS * Math.sin(amb.turnProgress);
+              }
+            }
+          } else if (amb.turnState === 'turning') {
+            amb.turnProgress += AMB_TURN_RATE * dt;
+            if (amb.turnProgress >= Math.PI / 2) {
+              const excessDist = (amb.turnProgress - Math.PI / 2) * AMB_TURN_RADIUS;
+              amb.turnProgress = Math.PI / 2;
+              amb.turnState = 'completed';
+              amb.isTurningRight = false;
+              if (amb.laneId === 'N2') {
+                amb.y = 304;
+                amb.angle = Math.PI;
+                amb.vx = -SIMULATION_PARAMS.ambulanceSpeed;
+                amb.vy = 0;
+                amb.x = 229 - excessDist;
+              } else if (amb.laneId === 'S2') {
+                amb.y = 396;
+                amb.angle = 0;
+                amb.vx = SIMULATION_PARAMS.ambulanceSpeed;
+                amb.vy = 0;
+                amb.x = 470 + excessDist;
+              }
+            } else if (amb.laneId === 'N2') {
+              amb.angle = Math.PI / 2 + amb.turnProgress;
+              amb.x = 229 + AMB_TURN_RADIUS * Math.cos(amb.turnProgress);
+              amb.y = 262 + AMB_TURN_RADIUS * Math.sin(amb.turnProgress);
+            } else if (amb.laneId === 'S2') {
+              amb.angle = -Math.PI / 2 + amb.turnProgress;
+              amb.x = 470 - AMB_TURN_RADIUS * Math.cos(amb.turnProgress);
+              amb.y = 438 - AMB_TURN_RADIUS * Math.sin(amb.turnProgress);
+            }
+          }
+        } else {
+          amb.x += amb.vx * dt;
+          amb.y += amb.vy * dt;
+        }
+
         const stepMeters = stepPx / PIXELS_PER_METER;
         amb.distanceTraveled += stepMeters;
         amb.currentSpeedKmh = AMBULANCE_SPEED_KMH;
@@ -284,10 +355,11 @@ export default function IntersectionSim({
       // Deteksi saat ambulans melintasi persimpangan
       if (!amb.passed) {
         const hasPassedCenter =
-          (amb.direction === 'Utara' && amb.y > 420) ||
-          (amb.direction === 'Selatan' && amb.y < 280) ||
-          (amb.direction === 'Timur' && amb.x < 280) ||
-          (amb.direction === 'Barat' && amb.x > 420);
+          amb.turnState === 'completed' ||
+          (amb.laneId === 'N1' && amb.y > 420) ||
+          (amb.laneId === 'S1' && amb.y < 280) ||
+          (amb.laneId === 'E1' && amb.x < 280) ||
+          (amb.laneId === 'W1' && amb.x > 420);
 
         if (hasPassedCenter) {
           amb.passed = true;
@@ -323,24 +395,24 @@ export default function IntersectionSim({
             if (v.laneId === 'N2') {
               const dist = v.speed * dt;
               v.y += dist;
-              if (v.y >= 268) {
-                const excess = v.y - 268;
+              if (v.y >= 262) {
+                const excess = v.y - 262;
                 v.turnState = 'turning';
                 v.turnProgress = excess / TURN_RADIUS;
                 v.angle = Math.PI / 2 + v.turnProgress;
-                v.x = 226 + TURN_RADIUS * Math.cos(v.turnProgress);
-                v.y = 268 + TURN_RADIUS * Math.sin(v.turnProgress);
+                v.x = 229 + TURN_RADIUS * Math.cos(v.turnProgress);
+                v.y = 262 + TURN_RADIUS * Math.sin(v.turnProgress);
               }
             } else if (v.laneId === 'S2') {
               const dist = v.speed * dt;
               v.y -= dist;
-              if (v.y <= 432) {
-                const excess = 432 - v.y;
+              if (v.y <= 438) {
+                const excess = 438 - v.y;
                 v.turnState = 'turning';
                 v.turnProgress = excess / TURN_RADIUS;
                 v.angle = -Math.PI / 2 + v.turnProgress;
-                v.x = 474 - TURN_RADIUS * Math.cos(v.turnProgress);
-                v.y = 432 - TURN_RADIUS * Math.sin(v.turnProgress);
+                v.x = 470 - TURN_RADIUS * Math.cos(v.turnProgress);
+                v.y = 438 - TURN_RADIUS * Math.sin(v.turnProgress);
               }
             }
           } else if (v.turnState === 'turning') {
@@ -352,23 +424,23 @@ export default function IntersectionSim({
               v.turnState = 'completed';
               v.isTurningRight = false;
               if (v.laneId === 'N2') {
-                v.y = 310;
+                v.y = 304;
                 v.angle = Math.PI;
-                v.x = 226 - excessDist;
+                v.x = 229 - excessDist;
               } else if (v.laneId === 'S2') {
-                v.y = 390;
+                v.y = 396;
                 v.angle = 0;
-                v.x = 474 + excessDist;
+                v.x = 470 + excessDist;
               }
             } else {
               if (v.laneId === 'N2') {
                 v.angle = Math.PI / 2 + v.turnProgress;
-                v.x = 226 + TURN_RADIUS * Math.cos(v.turnProgress);
-                v.y = 268 + TURN_RADIUS * Math.sin(v.turnProgress);
+                v.x = 229 + TURN_RADIUS * Math.cos(v.turnProgress);
+                v.y = 262 + TURN_RADIUS * Math.sin(v.turnProgress);
               } else if (v.laneId === 'S2') {
                 v.angle = -Math.PI / 2 + v.turnProgress;
-                v.x = 474 - TURN_RADIUS * Math.cos(v.turnProgress);
-                v.y = 432 - TURN_RADIUS * Math.sin(v.turnProgress);
+                v.x = 470 - TURN_RADIUS * Math.cos(v.turnProgress);
+                v.y = 438 - TURN_RADIUS * Math.sin(v.turnProgress);
               }
             }
           }
@@ -431,14 +503,14 @@ export default function IntersectionSim({
       // TL2 (Grup TLA) - Utara lurus
       isStopSignaled = isBlockedSignal(lampColors.TL2) && v.y < 230 && v.y >= 230 - stopDistance;
     } else if (v.laneId === 'N2') {
-      // TL6 (Grup TLB) - Utara belok kanan
-      isStopSignaled = isBlockedSignal(lampColors.TL6) && v.y < 230 && v.y >= 230 - stopDistance;
+      // TL5 (Grup TLB) - Utara belok kanan
+      isStopSignaled = isBlockedSignal(lampColors.TL5) && v.y < 230 && v.y >= 230 - stopDistance;
     } else if (v.laneId === 'S1') {
       // TL1 (Grup TLA) - Selatan lurus
       isStopSignaled = isBlockedSignal(lampColors.TL1) && v.y > 470 && v.y <= 470 + stopDistance;
     } else if (v.laneId === 'S2') {
-      // TL5 (Grup TLB) - Selatan belok kanan
-      isStopSignaled = isBlockedSignal(lampColors.TL5) && v.y > 470 && v.y <= 470 + stopDistance;
+      // TL6 (Grup TLB) - Selatan belok kanan
+      isStopSignaled = isBlockedSignal(lampColors.TL6) && v.y > 470 && v.y <= 470 + stopDistance;
     } else if (v.laneId === 'E1') {
       // TL3 (Grup TLC) - Timur
       isStopSignaled = isBlockedSignal(lampColors.TL3) && v.x > 470 && v.x <= 470 + stopDistance;
@@ -576,21 +648,21 @@ export default function IntersectionSim({
     const color = colors[Math.floor(Math.random() * colors.length)];
 
     if (chosenLane === 'N1') {
-      x = 310; y = -30; angle = Math.PI / 2;
+      x = 322; y = -30; angle = Math.PI / 2;
     } else if (chosenLane === 'N2') {
-      x = 268; y = -30; angle = Math.PI / 2;
+      x = 271; y = -30; angle = Math.PI / 2;
       isTurningRight = true;
       turnState = 'approaching';
     } else if (chosenLane === 'S1') {
-      x = 390; y = 730; angle = -Math.PI / 2;
+      x = 377; y = 730; angle = -Math.PI / 2;
     } else if (chosenLane === 'S2') {
-      x = 432; y = 730; angle = -Math.PI / 2;
+      x = 428; y = 730; angle = -Math.PI / 2;
       isTurningRight = true;
       turnState = 'approaching';
     } else if (chosenLane === 'E1') {
-      x = 730; y = 310; angle = Math.PI;
+      x = 730; y = 304; angle = Math.PI;
     } else if (chosenLane === 'W1') {
-      x = -30; y = 390; angle = 0;
+      x = -30; y = 396; angle = 0;
     }
 
     vehiclesRef.current.push({
@@ -665,52 +737,55 @@ export default function IntersectionSim({
 
   // Posisi ambulans aktual: dihitung dari jarak tersisa yang dikirim Android.
   // Mendukung lajur belok kanan TL5 (Utara N2) dan TL6 (Selatan S2) serta fase melintasi persimpangan.
-  const livePositionFor = (direction, meters, targetLamp = null, crossingPx = 0) => {
+  const livePositionFor = (direction, meters, targetLamp = null, crossingPx = 0, targetGroup = null) => {
+    const isUtaraRightTurn = targetLamp === 'TL5' || (!targetLamp && targetGroup === 'B');
+    const isSelatanRightTurn = targetLamp === 'TL6' || (!targetLamp && targetGroup === 'B');
+
     if (crossingPx > 0) {
       const TURN_RADIUS = 42;
       const ARC_LEN = (Math.PI / 2) * TURN_RADIUS;
 
-      if (targetLamp === 'TL5' && direction === 'Utara') {
-        if (crossingPx <= 38) {
-          return { x: 268, y: 230 + crossingPx, angle: Math.PI / 2 };
+      if (isUtaraRightTurn && direction === 'Utara') {
+        if (crossingPx <= 32) {
+          return { x: 271, y: 230 + crossingPx, angle: Math.PI / 2 };
         }
-        const arcPx = crossingPx - 38;
+        const arcPx = crossingPx - 32;
         if (arcPx <= ARC_LEN) {
           const theta = arcPx / TURN_RADIUS;
           return {
-            x: 226 + TURN_RADIUS * Math.cos(theta),
-            y: 268 + TURN_RADIUS * Math.sin(theta),
+            x: 229 + TURN_RADIUS * Math.cos(theta),
+            y: 262 + TURN_RADIUS * Math.sin(theta),
             angle: Math.PI / 2 + theta,
           };
         }
-        return { x: 226 - (arcPx - ARC_LEN), y: 310, angle: Math.PI };
+        return { x: 229 - (arcPx - ARC_LEN), y: 304, angle: Math.PI };
       }
 
-      if (targetLamp === 'TL6' && direction === 'Selatan') {
-        if (crossingPx <= 38) {
-          return { x: 432, y: 470 - crossingPx, angle: -Math.PI / 2 };
+      if (isSelatanRightTurn && direction === 'Selatan') {
+        if (crossingPx <= 32) {
+          return { x: 428, y: 470 - crossingPx, angle: -Math.PI / 2 };
         }
-        const arcPx = crossingPx - 38;
+        const arcPx = crossingPx - 32;
         if (arcPx <= ARC_LEN) {
           const theta = arcPx / TURN_RADIUS;
           return {
-            x: 474 - TURN_RADIUS * Math.cos(theta),
-            y: 432 - TURN_RADIUS * Math.sin(theta),
+            x: 470 - TURN_RADIUS * Math.cos(theta),
+            y: 438 - TURN_RADIUS * Math.sin(theta),
             angle: -Math.PI / 2 + theta,
           };
         }
-        return { x: 474 + (arcPx - ARC_LEN), y: 390, angle: 0 };
+        return { x: 470 + (arcPx - ARC_LEN), y: 396, angle: 0 };
       }
 
       switch (direction) {
         case 'Utara':
-          return { x: 310, y: 230 + crossingPx, angle: Math.PI / 2 };
+          return { x: 322, y: 230 + crossingPx, angle: Math.PI / 2 };
         case 'Selatan':
-          return { x: 390, y: 470 - crossingPx, angle: -Math.PI / 2 };
+          return { x: 377, y: 470 - crossingPx, angle: -Math.PI / 2 };
         case 'Timur':
-          return { x: 455 - crossingPx, y: 310, angle: Math.PI };
+          return { x: 455 - crossingPx, y: 304, angle: Math.PI };
         case 'Barat':
-          return { x: 245 + crossingPx, y: 390, angle: 0 };
+          return { x: 245 + crossingPx, y: 396, angle: 0 };
         default:
           return null;
       }
@@ -719,13 +794,13 @@ export default function IntersectionSim({
     const off = meters * PIXELS_PER_METER;
     switch (direction) {
       case 'Utara':
-        return { x: targetLamp === 'TL5' ? 268 : 310, y: 230 - off, angle: Math.PI / 2 };
+        return { x: isUtaraRightTurn ? 271 : 322, y: 230 - off, angle: Math.PI / 2 };
       case 'Selatan':
-        return { x: targetLamp === 'TL6' ? 432 : 390, y: 470 + off, angle: -Math.PI / 2 };
+        return { x: isSelatanRightTurn ? 428 : 377, y: 470 + off, angle: -Math.PI / 2 };
       case 'Timur':
-        return { x: 455 + off, y: 310, angle: Math.PI };
+        return { x: 455 + off, y: 304, angle: Math.PI };
       case 'Barat':
-        return { x: 245 - off, y: 390, angle: 0 };
+        return { x: 245 - off, y: 396, angle: 0 };
       default:
         return null;
     }
@@ -795,7 +870,7 @@ export default function IntersectionSim({
         }
       }
 
-      const pos = livePositionFor(a.direction, st.dist, a.targetLamp, st.crossingPx);
+      const pos = livePositionFor(a.direction, st.dist, a.targetLamp, st.crossingPx, a.targetGroup);
       if (!pos) {
         liveRenderRef.current[a.uid] = st;
         continue;
@@ -952,6 +1027,89 @@ export default function IntersectionSim({
     ctx.moveTo(455, 260); ctx.lineTo(455, 348);
     ctx.stroke();
 
+    // Panah arah jalur di aspal sesuai skema NEMA (tanpa TL7 & TL8; TL3 & TL4 hanya lurus)
+    drawLaneArrows(ctx);
+
+    ctx.restore();
+  };
+
+  // Gambar panah arah lajur pada aspal (sesuai NEMA: TL1+TL2=A, TL5+TL6=B, TL3+TL4=C lurus)
+  const drawLaneArrows = (ctx) => {
+    const drawArrowHead = (x, y, angle) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(5, 0);
+      ctx.lineTo(-4, -4.5);
+      ctx.lineTo(-4, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([]);
+
+    // TL2 (Utara lurus, x=322, y=185..212)
+    ctx.beginPath();
+    ctx.moveTo(322, 185);
+    ctx.lineTo(322, 210);
+    ctx.stroke();
+    drawArrowHead(322, 213, Math.PI / 2);
+
+    // TL5 (Utara belok kanan ke Barat, x=271, y=185..212)
+    ctx.beginPath();
+    ctx.moveTo(271, 185);
+    ctx.lineTo(271, 200);
+    ctx.quadraticCurveTo(271, 210, 259, 210);
+    ctx.stroke();
+    drawArrowHead(256, 210, Math.PI);
+
+    // TL1 (Selatan lurus, x=377, y=515..488)
+    ctx.beginPath();
+    ctx.moveTo(377, 515);
+    ctx.lineTo(377, 490);
+    ctx.stroke();
+    drawArrowHead(377, 487, -Math.PI / 2);
+
+    // TL6 (Selatan belok kanan ke Timur, x=428, y=515..488)
+    ctx.beginPath();
+    ctx.moveTo(428, 515);
+    ctx.lineTo(428, 500);
+    ctx.quadraticCurveTo(428, 490, 440, 490);
+    ctx.stroke();
+    drawArrowHead(443, 490, 0);
+
+    // TL3 (Timur hanya lurus ke Barat, x=498..472, y=304)
+    ctx.beginPath();
+    ctx.moveTo(498, 304);
+    ctx.lineTo(474, 304);
+    ctx.stroke();
+    drawArrowHead(471, 304, Math.PI);
+
+    // TL4 (Barat hanya lurus ke Timur, x=202..228, y=396)
+    ctx.beginPath();
+    ctx.moveTo(202, 396);
+    ctx.lineTo(226, 396);
+    ctx.stroke();
+    drawArrowHead(229, 396, 0);
+
+    // Label kecil nomor TL di tiap lajur
+    ctx.font = '700 9px Inter, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.textAlign = 'center';
+    ctx.fillText('TL5', 271, 177);
+    ctx.fillText('TL2', 322, 177);
+    ctx.fillText('TL1', 377, 529);
+    ctx.fillText('TL6', 428, 529);
+    ctx.fillText('TL3', 512, 307);
+    ctx.fillText('TL4', 188, 399);
+
     ctx.restore();
   };
 
@@ -978,20 +1136,20 @@ export default function IntersectionSim({
     ctx.restore();
   };
 
-  // Gambar 6 Kepala Lampu TL1 - TL6
+  // Gambar 6 Kepala Lampu TL1 - TL6 (sesuai NEMA: Utara = TL2+TL5, Selatan = TL1+TL6, Timur = TL3, Barat = TL4)
   const drawTrafficLights = (ctx, lampColors) => {
     // TL1: Selatan lurus (Grup TLA)
-    drawSingleLightPost(ctx, 460, 485, 'TL1 [A]', lampColors.TL1);
+    drawSingleLightPost(ctx, 468, 485, 'TL1 [A]', lampColors.TL1);
+    // TL6: Selatan belok kanan (Grup TLB) - sampingan di Selatan
+    drawSingleLightPost(ctx, 468, 530, 'TL6 [B]', lampColors.TL6);
     // TL2: Utara lurus (Grup TLA)
-    drawSingleLightPost(ctx, 235, 215, 'TL2 [A]', lampColors.TL2);
-    // TL3: Timur (Grup TLC)
-    drawSingleLightPost(ctx, 470, 245, 'TL3 [C]', lampColors.TL3);
-    // TL4: Barat (Grup TLC)
-    drawSingleLightPost(ctx, 225, 455, 'TL4 [C]', lampColors.TL4);
-    // TL5: Selatan belok kanan (Grup TLB)
-    drawSingleLightPost(ctx, 460, 520, 'TL5 [B]', lampColors.TL5);
-    // TL6: Utara belok kanan (Grup TLB)
-    drawSingleLightPost(ctx, 235, 180, 'TL6 [B]', lampColors.TL6);
+    drawSingleLightPost(ctx, 232, 215, 'TL2 [A]', lampColors.TL2);
+    // TL5: Utara belok kanan (Grup TLB) - sampingan di Utara
+    drawSingleLightPost(ctx, 232, 170, 'TL5 [B]', lampColors.TL5);
+    // TL3: Timur lurus (Grup TLC)
+    drawSingleLightPost(ctx, 470, 240, 'TL3 [C]', lampColors.TL3);
+    // TL4: Barat lurus (Grup TLC)
+    drawSingleLightPost(ctx, 225, 460, 'TL4 [C]', lampColors.TL4);
   };
 
   // Gambar satu tiang lampu lalu lintas dengan lensa R, Y, G

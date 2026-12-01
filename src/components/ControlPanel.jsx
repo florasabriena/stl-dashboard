@@ -309,35 +309,43 @@ export default function ControlPanel({
                 </button>
               </div>
 
-              {/* Tombol 4 Arah */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs mb-4">
-                {['Utara', 'Selatan', 'Timur', 'Barat'].map((dir) => {
-                  const info = DIRECTION_TO_PHASE[dir];
-                  const activeInDir = activeAmbulances.find(
-                    (a) => a.direction === dir && !a.passed
+              {/* Tombol 6 Jalur NEMA (TL1..TL6) */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs mb-4">
+                {[
+                  { dir: 'Utara', lamp: 'TL2', phase: 'A', desc: 'Utara Lurus (TL2 · A)' },
+                  { dir: 'Utara', lamp: 'TL5', phase: 'B', desc: 'Utara Belok Kanan (TL5 · B)' },
+                  { dir: 'Selatan', lamp: 'TL1', phase: 'A', desc: 'Selatan Lurus (TL1 · A)' },
+                  { dir: 'Selatan', lamp: 'TL6', phase: 'B', desc: 'Selatan Belok Kanan (TL6 · B)' },
+                  { dir: 'Timur', lamp: 'TL3', phase: 'C', desc: 'Timur Lurus (TL3 · C)' },
+                  { dir: 'Barat', lamp: 'TL4', phase: 'C', desc: 'Barat Lurus (TL4 · C)' },
+                ].map((slot) => {
+                  const activeInLane = activeAmbulances.find(
+                    (a) => (a.targetLamp || DIRECTION_TO_PHASE[a.direction]?.lane) === slot.lamp && !a.passed
                   );
 
                   return (
                     <button
-                      key={dir}
+                      key={slot.lamp}
                       type="button"
-                      disabled={!!activeInDir}
+                      disabled={!!activeInLane}
                       onClick={() =>
-                        onCallAmbulance && onCallAmbulance(dir, selectedPatientType)
+                        onCallAmbulance && onCallAmbulance(slot.dir, selectedPatientType, slot.lamp)
                       }
                       className={`p-3 rounded-xl border text-left transition-all ${
-                        activeInDir
-                          ? activeInDir.patientType === 'darurat'
+                        activeInLane
+                          ? activeInLane.patientType === 'darurat'
                             ? 'border-error bg-error/15 text-error font-bold cursor-not-allowed'
                             : 'border-warning bg-warning-bg text-warning font-bold cursor-not-allowed'
                           : 'border-accent/40 bg-surface-2 hover:border-accent hover:bg-accent/10 cursor-pointer'
                       }`}
                     >
-                      <div className="font-bold text-text-main text-sm">{dir}</div>
+                      <div className="font-bold text-text-main text-sm">
+                        {slot.dir} · {slot.lamp}
+                      </div>
                       <div className="text-[11px] text-text-muted mt-0.5 truncate">
-                        {activeInDir
-                          ? `${activeInDir.label} (${activeInDir.distanceToStopLine.toFixed(0)} m)`
-                          : `${info.lane} → Fase ${info.targetPhase}`}
+                        {activeInLane
+                          ? `${activeInLane.label} (${activeInLane.distanceToStopLine.toFixed(0)} m)`
+                          : slot.desc}
                       </div>
                     </button>
                   );

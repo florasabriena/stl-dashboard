@@ -261,11 +261,14 @@ export function tickFSM(currentState, deltaSeconds = 1) {
  * - Perpindahan fase selalu melewati transisi kuning dan semua-merah.
  * - Jika fase tujuan sudah hijau, tahan hijau.
  */
-export function triggerEmergencyPriority(currentState, direction, requestId) {
+export function triggerEmergencyPriority(currentState, direction, requestId, targetLamp = null) {
   const dirInfo = DIRECTION_TO_PHASE[direction];
   if (!dirInfo) return currentState;
 
-  const targetGreen = dirInfo.targetGreenState; // 'A_GREEN' atau 'C_GREEN'
+  const isPhaseB = targetLamp === 'TL5' || targetLamp === 'TL6';
+  const targetPhase = isPhaseB ? 'B' : dirInfo.targetPhase;
+  const targetGroup = isPhaseB ? 'TLB' : dirInfo.targetGroup;
+  const targetGreen = isPhaseB ? 'B_GREEN' : dirInfo.targetGreenState; // 'A_GREEN', 'B_GREEN', atau 'C_GREEN'
   const isAlreadyTargetGreen = currentState.stateCode === targetGreen;
 
   const priorityData = {
@@ -274,8 +277,9 @@ export function triggerEmergencyPriority(currentState, direction, requestId) {
     active: true,
     requestId: requestId || `req-${Date.now().toString(36)}`,
     direction,
-    targetPhase: dirInfo.targetPhase,
-    targetGroup: dirInfo.targetGroup,
+    targetLamp: targetLamp || dirInfo.lane,
+    targetPhase,
+    targetGroup,
     targetGreenState: targetGreen,
     stage: isAlreadyTargetGreen ? 'HELD' : 'TRANSITIONING',
     holdDuration: 0,

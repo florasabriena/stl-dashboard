@@ -443,17 +443,20 @@ export default function App() {
 
       const t3 = setTimeout(() => {
         setPipelineStep(3);
+        const phase = amb.targetPhase || dirInfo.targetPhase;
+        const group = phase === 'B' ? 'TLB' : dirInfo.targetGroup;
         addLog(
           'SYS',
-          `[SIMULASI] Python Backend memvalidasi: ${amb.label} (${patientLabel}) Arah ${amb.direction} -> Fase ${dirInfo.targetPhase} (Grup ${dirInfo.targetGroup})`
+          `[SIMULASI] Python Backend memvalidasi: ${amb.label} (${patientLabel}) ${amb.direction} (${amb.targetLamp || dirInfo.lane}) -> Fase ${phase} (Grup ${group})`
         );
       }, (SIMULATION_PARAMS.latencies.backendValidate * 1000) / simSpeed);
 
       const t4 = setTimeout(() => {
         setPipelineStep(4);
+        const phase = amb.targetPhase || dirInfo.targetPhase;
         addLog(
           'SET_PHASE',
-          `[SIMULASI] USB-Serial: {"cmd":"SET_PHASE","phase":"${dirInfo.targetPhase}","id":"${amb.requestId}"}`
+          `[SIMULASI] USB-Serial: {"cmd":"SET_PHASE","phase":"${phase}","id":"${amb.requestId}"}`
         );
       }, (SIMULATION_PARAMS.latencies.serialSend * 1000) / simSpeed);
 
@@ -463,7 +466,7 @@ export default function App() {
           'ACK',
           `[SIMULASI] ESP32 ACK: {"type":"ACK","id":"${amb.requestId}","cmd":"SET_PHASE","message":"PRIORITY_SET"}`
         );
-        setFsmState((prev) => triggerEmergencyPriority(prev, amb.direction, amb.requestId));
+        setFsmState((prev) => triggerEmergencyPriority(prev, amb.direction, amb.requestId, amb.targetLamp));
       }, (SIMULATION_PARAMS.latencies.ackReceive * 1000) / simSpeed);
 
       ambulanceTimersRef.current = [t1, t2, t3, t4, t5];
@@ -525,31 +528,34 @@ export default function App() {
     addLog,
   ]);
 
-  // Handler Panggil Ambulans (Mendukung Multi-Ambulans & Jenis Pasien)
+  // Handler Panggil Ambulans (Mendukung Multi-Ambulans, Jenis Pasien, dan Jalur TL1..TL6)
   const handleCallAmbulance = useCallback(
-    (direction, patientType = 'darurat') => {
+    (direction, patientType = 'darurat', targetLamp = null) => {
       if (mode !== 'simulasi') return;
-      const alreadyInDirection = activeAmbulances.some(
-        (a) => a.direction === direction && !a.passed
-      );
-      if (alreadyInDirection) return;
-
       const dirInfo = DIRECTION_TO_PHASE[direction];
       if (!dirInfo) return;
+
+      const resolvedLamp = targetLamp || dirInfo.lane;
+      const alreadyInLane = activeAmbulances.some(
+        (a) => (a.targetLamp || DIRECTION_TO_PHASE[a.direction]?.lane) === resolvedLamp && !a.passed
+      );
+      if (alreadyInLane) return;
 
       ambCounterRef.current += 1;
       const label = `AMB-${ambCounterRef.current}`;
       const reqId = `req-${Date.now().toString(36)}-${ambCounterRef.current}`;
       const priorityLevel = patientType === 'darurat' ? 1 : 2;
       const patientLabel = patientType === 'darurat' ? 'DARURAT' : 'NON-DARURAT';
+      const targetPhase = resolvedLamp === 'TL5' || resolvedLamp === 'TL6' ? 'B' : dirInfo.targetPhase;
 
       const newAmb = {
         requestId: reqId,
         label,
         direction,
+        targetLamp: resolvedLamp,
         patientType,
         priorityLevel,
-        targetPhase: dirInfo.targetPhase,
+        targetPhase,
         distanceToStopLine: AMBULANCE_SPAWN_DISTANCE_METERS,
         distanceTraveled: 0,
         currentSpeedKmh: AMBULANCE_SPEED_KMH,
@@ -560,7 +566,7 @@ export default function App() {
       setActiveAmbulances((prev) => [...prev, newAmb]);
       addLog(
         'SYS',
-        `[SIMULASI] ${label} (${patientLabel}) meluncur dari arah ${direction} (${AMBULANCE_SPEED_KMH} km/jam, jarak awal ${AMBULANCE_SPAWN_DISTANCE_METERS} m, trigger hijau: ${queueDensityInfo.triggerDistanceMeters} m).`
+        `[SIMULASI] ${label} (${patientLabel}) meluncur dari arah ${direction} jalur ${resolvedLamp} (${AMBULANCE_SPEED_KMH} km/jam, jarak awal ${AMBULANCE_SPAWN_DISTANCE_METERS} m, trigger hijau: ${queueDensityInfo.triggerDistanceMeters} m).`
       );
     },
     [mode, activeAmbulances, addLog, queueDensityInfo.triggerDistanceMeters]
