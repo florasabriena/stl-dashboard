@@ -1136,20 +1136,22 @@ export default function IntersectionSim({
     ctx.restore();
   };
 
-  // Gambar 6 Kepala Lampu TL1 - TL6 (sesuai NEMA: Utara = TL2+TL5, Selatan = TL1+TL6, Timur = TL3, Barat = TL4)
+  // Gambar 6 Kepala Lampu TL1 - TL6
+  // TL1, TL2, TL3, TL4 berada di tengah pada garis kuning pemisah masing-masing jalur;
+  // TL5 dan TL6 berada di sisi luar lajur belok kanan (Utara & Selatan).
   const drawTrafficLights = (ctx, lampColors) => {
-    // TL1: Selatan lurus (Grup TLA)
-    drawSingleLightPost(ctx, 468, 485, 'TL1 [A]', lampColors.TL1);
-    // TL6: Selatan belok kanan (Grup TLB) - sampingan di Selatan
-    drawSingleLightPost(ctx, 468, 530, 'TL6 [B]', lampColors.TL6);
-    // TL2: Utara lurus (Grup TLA)
-    drawSingleLightPost(ctx, 232, 215, 'TL2 [A]', lampColors.TL2);
-    // TL5: Utara belok kanan (Grup TLB) - sampingan di Utara
-    drawSingleLightPost(ctx, 232, 170, 'TL5 [B]', lampColors.TL5);
-    // TL3: Timur lurus (Grup TLC)
-    drawSingleLightPost(ctx, 470, 240, 'TL3 [C]', lampColors.TL3);
-    // TL4: Barat lurus (Grup TLC)
-    drawSingleLightPost(ctx, 225, 460, 'TL4 [C]', lampColors.TL4);
+    // TL1: Selatan lurus (Grup TLA) - di garis kuning tengah Selatan (x=350)
+    drawSingleLightPost(ctx, 350, 495, 'TL1 [A]', lampColors.TL1);
+    // TL6: Selatan belok kanan (Grup TLB) - di sisi luar Selatan
+    drawSingleLightPost(ctx, 468, 505, 'TL6 [B]', lampColors.TL6);
+    // TL2: Utara lurus (Grup TLA) - di garis kuning tengah Utara (x=350)
+    drawSingleLightPost(ctx, 350, 200, 'TL2 [A]', lampColors.TL2);
+    // TL5: Utara belok kanan (Grup TLB) - di sisi luar Utara
+    drawSingleLightPost(ctx, 232, 195, 'TL5 [B]', lampColors.TL5);
+    // TL3: Timur lurus (Grup TLC) - di garis kuning tengah Timur (y=350)
+    drawSingleLightPost(ctx, 480, 350, 'TL3 [C]', lampColors.TL3);
+    // TL4: Barat lurus (Grup TLC) - di garis kuning tengah Barat (y=350)
+    drawSingleLightPost(ctx, 220, 350, 'TL4 [C]', lampColors.TL4);
   };
 
   // Gambar satu tiang lampu lalu lintas dengan lensa R, Y, G
