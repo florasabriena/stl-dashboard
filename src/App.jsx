@@ -945,6 +945,7 @@ export default function App() {
                   resetVersion={resetVersion}
                   activeAmbulances={mode === 'simulasi' ? activeAmbulances : []}
                   liveAmbulances={liveSessions}
+                  webcamAnalysis={liveWebcamAnalysis}
                   prioritizedAmbulanceId={mode === 'simulasi' ? prioritizedAmbulanceId : null}
                   queueCount={effectiveQueueCount}
                   queueDensityInfo={queueDensityInfo}

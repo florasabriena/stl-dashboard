@@ -36,6 +36,7 @@ export default function IntersectionSim({
   resetVersion = 0,
   activeAmbulances = [],
   liveAmbulances = [],
+  webcamAnalysis = null,
   prioritizedAmbulanceId = null,
   queueCount = 0,
   queueDensityInfo = QUEUE_DENSITY_LEVELS.RENDAH,
@@ -78,6 +79,7 @@ export default function IntersectionSim({
     queueDensityInfo,
     prioritizedAmbulanceId,
     liveAmbulances,
+    webcamAnalysis,
   };
 
   // Sinkronisasi daftar multi-ambulans dari props
@@ -208,6 +210,62 @@ export default function IntersectionSim({
     return Math.max(0, px / PIXELS_PER_METER);
   };
 
+  // Helper menentukan lajur kanvas dari data ambulans Android & status ESP32 pada Mode Terhubung
+  const resolveConnectedAmbulanceLanes = (liveAmbs = [], esp32 = null) => {
+    const TL_TO_LANE = { TL1: 'S1', TL2: 'N1', TL3: 'E1', TL4: 'W1', TL5: 'N2', TL6: 'S2' };
+    const lanes = new Set();
+    for (const a of liveAmbs) {
+      if (a.sessionStatus !== 'active') continue;
+      if (a.targetLamp && TL_TO_LANE[a.targetLamp]) {
+        lanes.add(TL_TO_LANE[a.targetLamp]);
+      } else if (a.direction === 'Utara') {
+        lanes.add(a.targetGroup === 'B' ? 'N2' : 'N1');
+      } else if (a.direction === 'Selatan') {
+        lanes.add(a.targetGroup === 'B' ? 'S2' : 'S1');
+      } else if (a.direction === 'Timur') {
+        lanes.add('E1');
+      } else if (a.direction === 'Barat') {
+        lanes.add('W1');
+      }
+    }
+    if (lanes.size === 0 && esp32?.priority_group) {
+      if (esp32.priority_group === 'A') {
+        lanes.add('N1');
+        lanes.add('S1');
+      } else if (esp32.priority_group === 'B') {
+        lanes.add('N2');
+        lanes.add('S2');
+      } else if (esp32.priority_group === 'C') {
+        lanes.add('E1');
+        lanes.add('W1');
+      }
+    }
+    return [...lanes];
+  };
+
+  // Sinkronkan jumlah kendaraan pada lajur ambulans dengan jumlah ROI (/webcam_analysis/latest) saat Mode Prioritas
+  const syncLaneToRoiCount = (laneId, roiCount) => {
+    const approaching = vehiclesRef.current.filter((v) => v.laneId === laneId && !v.inIntersection);
+    if (approaching.length > roiCount) {
+      // Hapus kelebihan kendaraan dari barisan paling belakang (terjauh dari garis henti)
+      const sorted = [...approaching].sort((a, b) => {
+        if (laneId === 'N1' || laneId === 'N2') return b.y - a.y;
+        if (laneId === 'S1' || laneId === 'S2') return a.y - b.y;
+        if (laneId === 'E1') return a.x - b.x;
+        return b.x - a.x;
+      });
+      const keepIds = new Set(sorted.slice(0, roiCount).map((v) => v.id));
+      vehiclesRef.current = vehiclesRef.current.filter(
+        (v) => v.laneId !== laneId || v.inIntersection || keepIds.has(v.id)
+      );
+    } else if (approaching.length < roiCount) {
+      const needed = Math.min(roiCount - approaching.length, 20);
+      for (let i = 0; i < needed; i++) {
+        spawnVehicleInLane(laneId, true, (approaching.length + i) * 42);
+      }
+    }
+  };
+
   // Update posisi kendaraan & multi-ambulans
   const updateSimulation = (dt, nowMs = performance.now()) => {
     const {
@@ -215,6 +273,8 @@ export default function IntersectionSim({
       liveEsp32Status: currentEsp32,
       fsmState: currentFsm,
       trafficScenario: currentScenario,
+      liveAmbulances: currentLiveAmbs,
+      webcamAnalysis: currentWebcam,
     } = propsRef.current;
     const currentStateCode =
       currentMode === 'terhubung'
@@ -225,18 +285,41 @@ export default function IntersectionSim({
     const lampColors = getLampColors(currentStateCode);
     const spawnRate = SIMULATION_PARAMS.spawnRates[currentScenario] || 0.18;
 
-    // Mode Terhubung: tidak ada kendaraan buatan browser dan tidak ada antrean lokal.
     if (currentMode === 'terhubung') {
-      vehiclesRef.current = [];
       ambulancesRef.current = [];
-      return;
-    }
+      const isPriorityMode = !!(currentEsp32?.priorityActive || currentEsp32?.priority_active);
+      const allLanes = ['N1', 'N2', 'S1', 'S2', 'E1', 'W1'];
 
-    // Spawn kendaraan acak
-    lastSpawnTimeRef.current += dt;
-    if (lastSpawnTimeRef.current >= 1 / spawnRate) {
-      lastSpawnTimeRef.current = 0;
-      trySpawnVehicle();
+      if (isPriorityMode) {
+        const ambLanes = resolveConnectedAmbulanceLanes(currentLiveAmbs, currentEsp32);
+        const roiCount = Math.max(
+          0,
+          Number(currentWebcam?.total_vehicles ?? currentWebcam?.density_count_average ?? 0)
+        );
+        for (const ambLane of ambLanes) {
+          syncLaneToRoiCount(ambLane, roiCount);
+        }
+        const otherLanes = allLanes.filter((l) => !ambLanes.includes(l));
+        lastSpawnTimeRef.current += dt;
+        if (lastSpawnTimeRef.current >= 1 / Math.max(spawnRate, 0.45) && otherLanes.length > 0) {
+          lastSpawnTimeRef.current = 0;
+          trySpawnVehicle(otherLanes);
+        }
+      } else {
+        // Mode Terhubung normal: terus munculkan mobil berjalan di semua jalur
+        lastSpawnTimeRef.current += dt;
+        if (lastSpawnTimeRef.current >= 1 / Math.max(spawnRate, 0.55)) {
+          lastSpawnTimeRef.current = 0;
+          trySpawnVehicle(allLanes);
+        }
+      }
+    } else {
+      // Mode Simulasi: spawn kendaraan acak
+      lastSpawnTimeRef.current += dt;
+      if (lastSpawnTimeRef.current >= 1 / spawnRate) {
+        lastSpawnTimeRef.current = 0;
+        trySpawnVehicle();
+      }
     }
 
     // Update multi-ambulans (kecepatan 40 km/jam = ~16.67 px/s)
@@ -623,22 +706,21 @@ export default function IntersectionSim({
     return true;
   };
 
-  // Spawn kendaraan
-  const trySpawnVehicle = () => {
-    const lanes = ['N1', 'N2', 'S1', 'S2', 'E1', 'W1'];
-    const chosenLane = lanes[Math.floor(Math.random() * lanes.length)];
-
+  // Spawn kendaraan pada lajur tertentu (dipakai oleh Mode Simulasi & Mode Terhubung)
+  const spawnVehicleInLane = (chosenLane, forceQueuePos = false, queueOffsetPx = 0) => {
     // Jangan spawn menumpuk kendaraan yang baru muncul
-    for (const v of vehiclesRef.current) {
-      if (v.laneId === chosenLane) {
-        if (chosenLane === 'N1' || chosenLane === 'N2') {
-          if (v.y < 30) return;
-        } else if (chosenLane === 'S1' || chosenLane === 'S2') {
-          if (v.y > 670) return;
-        } else if (chosenLane === 'E1') {
-          if (v.x > 670) return;
-        } else if (chosenLane === 'W1') {
-          if (v.x < 30) return;
+    if (!forceQueuePos) {
+      for (const v of vehiclesRef.current) {
+        if (v.laneId === chosenLane) {
+          if (chosenLane === 'N1' || chosenLane === 'N2') {
+            if (v.y < 30) return;
+          } else if (chosenLane === 'S1' || chosenLane === 'S2') {
+            if (v.y > 670) return;
+          } else if (chosenLane === 'E1') {
+            if (v.x > 670) return;
+          } else if (chosenLane === 'W1') {
+            if (v.x < 30) return;
+          }
         }
       }
     }
@@ -648,21 +730,21 @@ export default function IntersectionSim({
     const color = colors[Math.floor(Math.random() * colors.length)];
 
     if (chosenLane === 'N1') {
-      x = 322; y = -30; angle = Math.PI / 2;
+      x = 322; y = forceQueuePos ? 205 - queueOffsetPx : -30; angle = Math.PI / 2;
     } else if (chosenLane === 'N2') {
-      x = 271; y = -30; angle = Math.PI / 2;
+      x = 271; y = forceQueuePos ? 205 - queueOffsetPx : -30; angle = Math.PI / 2;
       isTurningRight = true;
       turnState = 'approaching';
     } else if (chosenLane === 'S1') {
-      x = 377; y = 730; angle = -Math.PI / 2;
+      x = 377; y = forceQueuePos ? 495 + queueOffsetPx : 730; angle = -Math.PI / 2;
     } else if (chosenLane === 'S2') {
-      x = 428; y = 730; angle = -Math.PI / 2;
+      x = 428; y = forceQueuePos ? 495 + queueOffsetPx : 730; angle = -Math.PI / 2;
       isTurningRight = true;
       turnState = 'approaching';
     } else if (chosenLane === 'E1') {
-      x = 730; y = 304; angle = Math.PI;
+      x = forceQueuePos ? 480 + queueOffsetPx : 730; y = 304; angle = Math.PI;
     } else if (chosenLane === 'W1') {
-      x = -30; y = 396; angle = 0;
+      x = forceQueuePos ? 220 - queueOffsetPx : -30; y = 396; angle = 0;
     }
 
     vehiclesRef.current.push({
@@ -680,6 +762,13 @@ export default function IntersectionSim({
       turnState,
       turnProgress: 0,
     });
+  };
+
+  // Spawn kendaraan acak pada daftar lajur
+  const trySpawnVehicle = (allowedLanes = ['N1', 'N2', 'S1', 'S2', 'E1', 'W1']) => {
+    if (!allowedLanes.length) return;
+    const chosenLane = allowedLanes[Math.floor(Math.random() * allowedLanes.length)];
+    spawnVehicleInLane(chosenLane);
   };
 
   // Render Scene Utama pada Canvas
